@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>CommitCV LinkedIn Sync</title>
+    <style>
+      body {
+        width: 310px;
+        margin: 0;
+        padding: 14px;
+        background: #16181d;
+        color: #f4f4f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-family: ui-monospace, monospace;
+        color: #fbbf24;
+      }
+      p {
+        margin: 0 0 10px;
+        font-size: 11px;
+        color: #a1a1aa;
+        line-height: 1.4;
+      }
+      label {
+        display: block;
+        font-size: 10px;
+        text-transform: uppercase;
+        color: #a1a1aa;
+        margin-bottom: 4px;
+        font-family: ui-monospace, monospace;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        margin-bottom: 10px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        border: 1px solid #2e333f;
+        background: #0d0f13;
+        color: #f4f4f5;
+        font-size: 11px;
+        font-family: ui-monospace, monospace;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 9px;
+        border: 1px solid #fcd34d;
+        background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+        color: #1a1103;
+        font-weight: 700;
+        font-size: 12px;
+        cursor: pointer;
+        box-shadow: 0 3px 0 #78350f;
+      }
+      button:active {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 #78350f;
+      }
+      #status {
+        margin-top: 10px;
+        font-size: 11px;
+        font-family: ui-monospace, monospace;
+        color: #34d399;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>CommitCV Local Sync</h1>
+    <p>Open your own LinkedIn profile tab, paste your CommitCV URL &amp; personal ingest token from Settings, and click Sync.</p>
+    <label for="baseUrl">CommitCV Instance URL</label>
+    <input id="baseUrl" type="url" value="http://localhost:3000" />
+    <label for="token">Personal Ingest Token</label>
+    <input id="token" type="password" placeholder="ccv_..." />
+    <button id="syncBtn">Sync Open LinkedIn Tab</button>
+    <div id="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

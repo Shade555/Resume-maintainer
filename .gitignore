@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js
+.next/
+out/
+build/
+/dist/
+
+# Local runtime data & env
+.env
+.env*.local
+.data/
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs & OS
+npm-debug.log*
+yarn-debug.log*
+.DS_Store
+Thumbs.db
+
+# Copied runtime WASM / worker assets (populated via postinstall)
+public/wasm/*.wasm
+public/pdfjs/*.mjs

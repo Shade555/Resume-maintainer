@@ -1,0 +1,148 @@
+# CommitCV
+
+> **CI/CD for your resume.** Auto-sync GitHub engineering activity and compliant LinkedIn exports into an ATS-verified 1-page PDF via Typst WebAssembly and automated Pull Requests — built with a tactile skeuomorphic hardware-console UI.
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
+[![Renderer: Typst WASM](https://img.shields.io/badge/Renderer-Typst_WASM_%3C100ms-f59e0b.svg)](#4-sub-100ms-typst-wasm-compiler-auto-1-page-fit--deterministic-tex-exporter)
+[![AI Modes](https://img.shields.io/badge/AI-Hosted%20%7C%20BYOK%20%7C%20Ollama-10b981.svg)](#2-3-mode-ai-provider-architecture)
+
+---
+
+## Why CommitCV Exists (vs. Copy-Pasting Into ChatGPT)
+
+Letting an LLM generate raw `.tex` files breaks constantly in production (unescaped `&`, `%`, `_`, `$`, hallucinated packages, multi-GB TeX Live Docker images, and silent spills onto Page 2). CommitCV separates **Content (AI + GitHub signals)** from **Layout (Deterministic Typst WASM)**:
+
+| Dimension | Copy-Paste into ChatGPT (Raw LaTeX) | CommitCV (`resume.json` → Typst WASM) |
+| :--- | :--- | :--- |
+| **Freshness** | Goes stale immediately after job search | GitHub Action watches releases & PRs and opens reviewable Auto-PRs |
+| **Code Proof** | Only what you remember to paste | Mines `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, READMEs, releases & merged PRs |
+| **Compile Speed & Size** | 2–10s server TeX Live (multi-GB image) | `<100ms` client-side Typst WebAssembly (or `<50MB` Typst CLI in Docker) |
+| **Escaping & Layout Safety** | Frequent TeX syntax & overflow bugs | Strict Zod JSON schema + deterministic `.typ` templates + Auto-1-Page Fit |
+| **ATS Proof** | Unverified visual guess | Built-in **ATS X-Ray** parses the actual compiled PDF text layer via `pdfjs-dist` |
+| **LaTeX Purists** | Manual `.tex` fixes | 1-click deterministic Overleaf-ready `.tex` exporter with full character escaping |
+
+---
+
+## Quickstart & Deployment
+
+### Option 1: Local Development (Zero DB / Zero API Key Required)
+```bash
+git clone https://github.com/Shade555/Resume-maintainer.git
+cd Resume-maintainer
+npm install
+npm run dev
+```
+Open `http://localhost:3000`:
+- Run the **Zero-Login Instant Demo** on `/` with any GitHub username (`@karpathy`, `@rauchg`, `@gaearon`, `@torvalds`, or your own).
+- If `DEFAULT_AI_API_KEY` and `DATABASE_URL` are omitted, CommitCV uses its deterministic GitHub synthesis engine and local `.data/store.json` storage out of the box.
+
+### Option 2: 1-Click Cloud Deploy (Vercel / Railway / Render)
+1. Push or import this repository into **Vercel** (or Railway / Render).
+2. Add a managed PostgreSQL database (e.g., **Supabase**, **Neon**, or Railway Postgres) and set `DATABASE_URL`.
+3. Configure environment variables from [`.env.example`](./.env.example):
+   - `NEXT_PUBLIC_BASE_URL` — Your deployed URL (e.g. `https://commitcv.vercel.app`)
+   - `DEFAULT_AI_PROVIDER` + `DEFAULT_AI_MODEL` + `DEFAULT_AI_API_KEY` — Server default model for the free instant demo
+   - `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` — GitHub OAuth app credentials (Callback URL: `<NEXT_PUBLIC_BASE_URL>/api/auth/callback`)
+   - `GITHUB_TOKEN` — Optional server-side GitHub PAT to raise unauthenticated `/try` rate limits from 60 req/hr to 5,000 req/hr
+   - `SESSION_SECRET` & `ENCRYPTION_SECRET` — Random 32+ char secrets
+4. Build command: `npm run build` (automatically copies Typst WASM + PDF.js worker assets into `public/`).
+
+### Option 3: 1-Command Docker Self-Host (+ Optional Local Ollama)
+```bash
+cp .env.example .env
+# Standard self-host (Next.js + Typst CLI + PostgreSQL)
+docker compose up --build
+
+# Or include a 100% private local Ollama container:
+docker compose --profile ollama up --build
+```
+
+---
+
+## Implemented System Architecture (Documented Modules)
+
+Each subsystem below is implemented and wired end-to-end in this repository.
+
+### 1. Canonical Resume Data Model & Bullet Lock Provenance
+- **Files:** `src/lib/schema/resume.ts`, `src/lib/schema/default-resume.ts`
+- **Details:**
+  - Strict Zod schemas extending JSON Resume with per-bullet provenance (`source: "github" | "linkedin" | "manual" | "ai"`) and a `locked: boolean` latch.
+  - Typed `meta` configuration (`theme`: `"jake-ats" | "minimal-mono" | "compact-tech"`, `targetPageCount`, `lastSyncedAt`, `lockedFieldIds`, and `layoutOverrides`).
+  - Typed `ResumePatch` and `TailorAnalysis` schemas so AI agents only output structured diffs and branch recommendations—never raw layout code.
+  - **Lock Protection:** Both `diffAndProposeUpdates` and `trimBulletsForOnePage` preserve every bullet marked `locked: true`.
+
+### 2. 3-Mode AI Provider Architecture
+- **Files:** `src/lib/ai/provider.ts`, `src/lib/ai/agents.ts`, `src/components/settings/AIProviderSwitcher.tsx`, `src/app/api/ai/*`
+- **Details:**
+  - Unified Vercel AI SDK (`ai` v7 `generateText` + `Output.object`) factory supporting three modes:
+    1. **Hosted Default (`hosted`):** Uses server-side `DEFAULT_AI_API_KEY` (`google`, `openai`, `anthropic`, or `openrouter`) with sliding-window rate limiting (`checkHostedRateLimit`), plus an automatic deterministic fallback when unconfigured locally.
+    2. **Bring Your Own Key (`byok`):** Supports OpenAI, Anthropic, Google Gemini, Groq, and OpenRouter. **Ephemeral Privacy Mode** by default (stored in browser `localStorage` and sent per-request via `x-ai-api-key` / `x-ai-provider` headers, never persisted to DB). Users can optionally opt into **AES-256-GCM encryption at rest** (`encryptSecretAtRest` / `decryptSecretAtRest`) via `/api/settings/sync-key` for scheduled background syncs.
+    3. **Self-Hosted / Local (`local`):** Connects to any OpenAI-compatible `baseURL` (`http://localhost:11434/v1` for Ollama, LM Studio, or vLLM) with a **Test Connection** probe (`/api/ai/test-local`), `OLLAMA_ORIGINS="*" ollama serve` CORS guidance, and automatic JSON-extraction + 1-shot Zod schema repair for smaller local models.
+  - Four focused agents in `src/lib/ai/agents.ts`: `synthesizeResumeFromSources`, `diffAndProposeUpdates`, `tailorForJobDescription`, and `trimBulletsForOnePage`.
+
+### 3. Multi-Source Ingestion Engine (GitHub + Compliant LinkedIn)
+- **Files:** `src/lib/ingest/github.ts`, `src/lib/ingest/linkedin.ts`, `src/app/api/ingest/*`, `packages/chrome-extension/`
+- **Details:**
+  - **GitHub Deep Miner (`mineGitHubProfile`):** Works both unauthenticated (public REST for the zero-login `/` demo) and authenticated (OAuth GraphQL/REST). Mines profile metadata, pinned/top-signal non-fork repos, truncated `README.md` excerpts, dependency manifests (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `pom.xml`), latest releases, recent merged PRs, and commit summaries into a compact `GitHubDigest`.
+  - **Zero-Scraping LinkedIn Ingestion (3 Compliant Paths):**
+    1. **Save-to-PDF Drag & Drop:** Extracts raw text via `pdfjs-dist` (`extractTextFromPdfServer`) and parses structured `basics`, `work`, `education`, and `skills` via AI or heuristic fallback.
+    2. **Official LinkedIn Data Export `.zip`:** Deterministically parses `Profile.csv`, `Positions.csv`, `Education.csv`, `Skills.csv`, and `Certifications.csv` using `jszip` + `papaparse` with zero AI tokens.
+    3. **Local-First Manifest V3 Chrome Extension (`packages/chrome-extension/`):** Reads the user's own open LinkedIn profile DOM locally inside their browser and pushes structured JSON to `POST /api/ingest/linkedin-json` authenticated with their personal `ccv_...` Bearer token.
+
+### 4. Sub-100ms Typst WASM Compiler, Auto-1-Page Fit & Deterministic `.tex` Exporter
+- **Files:** `src/lib/pdf/typst-compiler.ts`, `templates/jake-ats.typ`, `templates/minimal-mono.typ`, `templates/compact-tech.typ`, `src/lib/pdf/export-latex.ts`, `src/app/api/templates/[theme]/route.ts`, `scripts/copy-assets.mjs`
+- **Details:**
+  - **In-Browser Typst WebAssembly:** `@myriaddreamin/typst.ts` runs locally with `public/wasm/typst_ts_web_compiler_bg.wasm` and locally hosted Libertinus Serif & DejaVu Sans Mono fonts in `public/fonts/` for fast, offline-safe, zero-CDN live PDF previews.
+  - **3 ATS-Safe Templates:** `jake-ats.typ`, `minimal-mono.typ`, and `compact-tech.typ`, each reading `/resume.json` from the Typst virtual filesystem with `sys.inputs` layout tuning.
+  - **Auto-1-Page Fit Loop:** Checks compiled page count via `pdfjs-dist`; if `pageCount > 1`, runs progressive layout tightening (`TIGHT_FIT_STEPS`) and falls back to `/api/ai/trim` to condense unlocked bullets until `pageCount === 1`.
+  - **Deterministic LaTeX Exporter (`exportResumeToLatex`):** Pure single-pass character-escaping (`\`, `&`, `%`, `$`, `#`, `_`, `{`, `}`, `~`, `^`, `|`, `<`, `>`) template builder producing Overleaf-ready `.tex` files with zero LLM syntax errors.
+
+### 5. Real PDF-Layer ATS X-Ray Inspector
+- **Files:** `src/lib/pdf/ats-xray.ts`, `src/components/preview/TypstPreviewDeck.tsx`
+- **Details:**
+  - Runs `pdfjs-dist` directly on the **actual compiled PDF bytes** to inspect the raw plain-text stream seen by parsers like Greenhouse and Workday.
+  - Evaluates 5 live verification checks (`Single-Page Fit`, `Contact Extraction`, `Linear Reading Order`, `Standard ATS Headings`, `Unicode Text Layer`) and highlights Job Description keyword hits/misses when tailoring.
+
+### 6. Tactile Skeuomorphic Hardware Console UI
+- **Files:** `src/app/globals.css`, `src/lib/ui/sound.ts`, `src/lib/ui/client-store.ts`, `src/components/TactileButton.tsx`, `src/components/ConsoleNavbar.tsx`, `src/app/page.tsx`, `src/app/studio/page.tsx`, `src/app/tailor/page.tsx`, `src/app/settings/page.tsx`
+- **Details:**
+  - **Physical Hardware Aesthetic:** Brushed anodized slate chassis, recessed instrument wells, corner screw rivets, glowing emerald/amber/red LED jewels, sculpted beveled keycap buttons with physical depress travel (`translateY(3px)`), hit-target stabilizers, and Web Audio API synthesized mechanical switch clicks (with a navbar mute toggle).
+  - **4 Dedicated Workspaces:**
+    - `/` — Zero-login GitHub instant demo + famous-dev 1-click presets (`@karpathy`, `@rauchg`, `@gaearon`, `@torvalds`).
+    - `/studio` — Split-screen structured & raw JSON editor, bullet lock latches, GitHub diff review cards, LinkedIn PDF/ZIP dropzone, and live WASM PDF preview.
+    - `/tailor` — Non-destructive Job Description branching, keyword alignment telemetry, and variant saving without mutating `master`.
+    - `/settings` — 3-mode AI provider switcher, workspace/OAuth sign-in, Chrome extension token, and `.github/workflows/commitcv.yml` generator.
+
+### 7. Persistence, Auth, Permanent PDFs & Dynamic SVG Badges
+- **Files:** `src/lib/db/schema.ts`, `src/lib/db/store.ts`, `src/lib/auth/session.ts`, `src/app/api/resumes/route.ts`, `src/app/api/auth/*`, `src/app/u/[username]/pdf/route.ts`, `src/app/api/badge/[username]/route.ts`, `next.config.ts`
+- **Details:**
+  - **Dual Storage Adapter:** Uses Drizzle ORM + PostgreSQL (`DATABASE_URL`, compatible with Supabase Postgres or Docker Postgres) when configured, and automatically falls back to `.data/store.json` locally when `DATABASE_URL` is omitted.
+  - **GitHub OAuth + Local Workspace Claim:** HMAC-SHA256 signed HTTP-only session cookies with optional GitHub OAuth (`/api/auth/github`) or local handle claim (`/api/auth/session`).
+  - **Viral Distribution Endpoints:** Permanent live PDF URL at `/u/[username].pdf` (rewritten to `/u/[username]/pdf`) and dynamic shields-style SVG badge at `/api/badge/[username]` (`Resume | Updated Xm/Xh/Xd ago`) ready to embed in any GitHub Profile README.
+
+### 8. Standalone "CI/CD for Your Career" GitHub Action
+- **Files:** `packages/github-action/action.yml`, `packages/github-action/src/index.ts`, `packages/github-action/dist/index.js`, `.github/workflows/commitcv.yml`
+- **Details:**
+  - Scheduled/release-triggered TypeScript GitHub Action that scans recent GitHub activity, updates `resume.json` (preserving `locked: true` bullets), compiles `resume.pdf` and `preview.png` via Typst CLI, pushes a `commitcv/update-YYYY-MM-DD` branch, and opens a Pull Request with a Markdown summary + embedded `preview.png` image.
+
+### 9. Docker Self-Host & Marketing Launch Kit
+- **Files:** `Dockerfile`, `docker-compose.yml`, `.env.example`, `docs/MARKETING_LAUNCH_KIT.md`
+- **Details:**
+  - Multi-stage `Dockerfile` bundling Next.js standalone output and the lightweight Typst CLI binary (`<50MB`), paired with `docker-compose.yml` (`app`, `postgres`, and `--profile ollama`).
+  - Ready-to-use launch copy for Show HN, `r/LocalLLaMA`, `r/selfhosted`, X/Twitter, and demo-capture playbook in [`docs/MARKETING_LAUNCH_KIT.md`](./docs/MARKETING_LAUNCH_KIT.md).
+
+---
+
+## Production Build
+
+```bash
+npm run typecheck
+npm run build
+npm run start
+```
+
+---
+
+## License
+
+GNU General Public License v3.0 — see [LICENSE](./LICENSE).

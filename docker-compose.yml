@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: commitcv_dev_password
+      POSTGRES_DB: commitcv
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:commitcv_dev_password@postgres:5432/commitcv
+      NEXT_PUBLIC_BASE_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_NAME: CommitCV
+      DEFAULT_AI_PROVIDER: ${DEFAULT_AI_PROVIDER:-google}
+      DEFAULT_AI_MODEL: ${DEFAULT_AI_MODEL:-gemini-2.5-flash}
+      DEFAULT_AI_API_KEY: ${DEFAULT_AI_API_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:-commitcv-selfhost-encryption-secret}
+      SESSION_SECRET: ${SESSION_SECRET:-commitcv-selfhost-session-secret}
+
+  # Optional 100% private local LLM via: docker compose --profile ollama up
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    environment:
+      OLLAMA_ORIGINS: "*"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama_data:

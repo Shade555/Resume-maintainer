@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "CommitCV — Local LinkedIn Profile Sync",
+  "version": "0.1.0",
+  "description": "Reads your currently open LinkedIn profile page locally in your browser and pushes structured JSON to your CommitCV instance. Zero server-side scraping.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Sync LinkedIn to CommitCV"
+  }
+}

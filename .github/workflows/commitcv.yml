@@ -1,0 +1,31 @@
+name: CommitCV Weekly Resume Sync
+
+on:
+  schedule:
+    - cron: "0 18 * * 0"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-resume:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Typst CLI
+        uses: typst-community/setup-typst@v4
+
+      - name: Run CommitCV Auto-PR Action
+        uses: ./packages/github-action
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          ai-provider: "none"
+          resume-path: "resume.json"
+          output-pdf: "resume.pdf"
+          template: "jake-ats"

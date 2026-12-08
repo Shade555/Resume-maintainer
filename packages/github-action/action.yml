@@ -1,0 +1,45 @@
+name: "CommitCV Auto-PR Resume Maintainer"
+description: "Scans GitHub activity, updates resume.json (respecting locked bullets), compiles Typst PDF + PNG preview, and opens a Pull Request."
+branding:
+  icon: "file-text"
+  color: "orange"
+inputs:
+  github-token:
+    description: "GitHub Token with contents:write and pull-requests:write permissions"
+    required: true
+  ai-provider:
+    description: "AI provider: openai | anthropic | google | local | none"
+    required: false
+    default: "none"
+  ai-api-key:
+    description: "API key for OpenAI / Anthropic / Google (not needed for local/none)"
+    required: false
+    default: ""
+  ai-model:
+    description: "Model ID (e.g. gpt-4o-mini, gemini-2.5-flash, llama3.2)"
+    required: false
+    default: ""
+  ai-base-url:
+    description: "Custom OpenAI-compatible base URL (for self-hosted Ollama/vLLM)"
+    required: false
+    default: "http://localhost:11434/v1"
+  resume-path:
+    description: "Path to resume.json in the repository"
+    required: false
+    default: "resume.json"
+  output-pdf:
+    description: "Path to compiled resume PDF"
+    required: false
+    default: "resume.pdf"
+  template:
+    description: "Typst template name (jake-ats | minimal-mono | compact-tech)"
+    required: false
+    default: "jake-ats"
+outputs:
+  pr-url:
+    description: "URL of the opened Pull Request, if updates were detected"
+  updated:
+    description: "Whether resume updates were proposed"
+runs:
+  using: "node20"
+  main: "dist/index.js"
