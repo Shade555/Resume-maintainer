@@ -36,7 +36,7 @@ interface LocalFileStore {
 const DATA_FILE = path.join(process.cwd(), ".data", "store.json");
 
 let pgDb: ReturnType<typeof drizzle> | null = null;
-let tablesInitialized = false;
+let initPromise: Promise<void> | null = null;
 
 async function getPgDb() {
   const url = process.env.DATABASE_URL?.trim();
@@ -45,9 +45,9 @@ async function getPgDb() {
     const client = postgres(url, { max: 5, idle_timeout: 20 });
     pgDb = drizzle(client);
   }
-  if (!tablesInitialized) {
-    try {
-      await pgDb.execute(`
+  if (!initPromise) {
+    initPromise = (async () => {
+      await pgDb!.execute(`
         CREATE TABLE IF NOT EXISTS users (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           github_username text NOT NULL UNIQUE,
@@ -71,12 +71,14 @@ async function getPgDb() {
           is_published boolean NOT NULL DEFAULT true,
           updated_at timestamptz NOT NULL DEFAULT now()
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS resumes_username_slug_idx ON resumes (username, slug);
       `);
-      tablesInitialized = true;
-    } catch {
-      // If PG isn't reachable yet, callers can still handle errors or fallback
-    }
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
+  await initPromise;
   return pgDb;
 }
 

@@ -1,0 +1,206 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import {
+  deterministicSynthesizeFromGitHub,
+  diffAndProposeUpdates,
+  tailorForJobDescription,
+} from "../lib/ai/agents";
+import {
+  checkHostedRateLimit,
+  decryptSecretAtRest,
+  encryptSecretAtRest,
+  getLanguageModel,
+  parseAIConfigFromHeaders,
+} from "../lib/ai/provider";
+import { extractDependenciesFromManifest } from "../lib/ingest/github";
+import {
+  heuristicParseLinkedInPdfText,
+  mergeLinkedInSeedIntoResume,
+  parseLinkedInExportZip,
+} from "../lib/ingest/linkedin";
+import { escapeLatex, exportResumeToLatex } from "../lib/pdf/export-latex";
+import { DEFAULT_RESUME } from "../lib/schema/default-resume";
+import { ResumeSchema } from "../lib/schema/resume";
+
+describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
+  it("validates DEFAULT_RESUME and preserves locked flags", () => {
+    const parsed = ResumeSchema.parse(DEFAULT_RESUME);
+    expect(parsed.basics.name).toBe("Ada Lovelace");
+    expect(parsed.work[0]?.highlights[0]?.locked).toBe(true);
+  });
+
+  it("escapes all LaTeX special characters in a single pass", () => {
+    const raw = `100% C++ & Rust_v2 $HOME #1 {fast} ~ ^ \\bin`;
+    const escaped = escapeLatex(raw);
+    expect(escaped).toContain("\\%");
+    expect(escaped).toContain("\\&");
+    expect(escaped).toContain("\\_");
+    expect(escaped).toContain("\\$");
+    expect(escaped).toContain("\\#");
+    expect(escaped).toContain("\\{fast\\}");
+    expect(escaped).toContain("\\textasciitilde{}");
+    expect(escaped).toContain("\\textasciicircum{}");
+    expect(escaped).toContain("\\textbackslash{}");
+    expect(escaped).not.toContain("\\textbackslash\\{\\}");
+  });
+
+  it("produces an Overleaf-ready .tex document", () => {
+    const tex = exportResumeToLatex(DEFAULT_RESUME);
+    expect(tex).toContain("\\documentclass[letterpaper,11pt]{article}");
+    expect(tex).toContain("\\section{Experience}");
+    expect(tex).toContain("\\section{Projects}");
+    expect(tex).toContain("Ada Lovelace");
+  });
+});
+
+describe("3-Mode AI Provider Factory, Rate Limiting & AES-256-GCM", () => {
+  it("routes hosted (including Groq), BYOK, and local Ollama cleanly", () => {
+    const byokHeaders = new Headers({
+      "x-ai-mode": "byok",
+      "x-ai-provider": "groq",
+      "x-ai-api-key": "gsk_test_123",
+    });
+    const byokCfg = parseAIConfigFromHeaders(byokHeaders);
+    expect(byokCfg.mode).toBe("byok");
+    expect(byokCfg.provider).toBe("groq");
+    expect(getLanguageModel(byokCfg).model).not.toBeNull();
+
+    const localHeaders = new Headers({
+      "x-ai-mode": "local",
+      "x-ai-base-url": "http://localhost:11434/v1",
+      "x-ai-model": "qwen2.5:7b",
+    });
+    const localCfg = parseAIConfigFromHeaders(localHeaders);
+    expect(localCfg.mode).toBe("local");
+    expect(localCfg.baseURL).toBe("http://localhost:11434/v1");
+    expect(getLanguageModel(localCfg).model).not.toBeNull();
+  });
+
+  it("enforces sliding-window rate limits for hosted default tier", () => {
+    const key = `test-ip-${Date.now()}`;
+    expect(checkHostedRateLimit(key, 2).allowed).toBe(true);
+    expect(checkHostedRateLimit(key, 2).allowed).toBe(true);
+    const blocked = checkHostedRateLimit(key, 2);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.remaining).toBe(0);
+  });
+
+  it("round-trips AES-256-GCM encryption for opt-in background sync keys", () => {
+    const secret = "sk-live-super-secret-key-123";
+    const encrypted = encryptSecretAtRest(secret);
+    expect(encrypted).not.toContain(secret);
+    expect(decryptSecretAtRest(encrypted)).toBe(secret);
+  });
+});
+
+describe("GitHub Manifest Miner & LinkedIn Archive/PDF Parser", () => {
+  it("extracts dependencies from package.json, requirements.txt, and Cargo.toml", () => {
+    expect(
+      extractDependenciesFromManifest(
+        "package.json",
+        JSON.stringify({ dependencies: { next: "16.0.0", zod: "4.0.0" } })
+      )
+    ).toEqual(["next", "zod"]);
+
+    expect(
+      extractDependenciesFromManifest("requirements.txt", "fastapi>=0.110\npydantic==2.7\n# comment")
+    ).toEqual(["fastapi", "pydantic"]);
+
+    expect(
+      extractDependenciesFromManifest(
+        "Cargo.toml",
+        '[package]\nname="x"\n[dependencies]\ntokio = "1"\nserde = "1"'
+      )
+    ).toEqual(["tokio", "serde"]);
+  });
+
+  it("parses LinkedIn official CSV export ZIP deterministically", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "Profile.csv",
+      "First Name,Last Name,Headline,Geo Location\nGrace,Hopper,Compiler Pioneer,New York\n"
+    );
+    zip.file(
+      "Positions.csv",
+      "Company Name,Title,Description,Location,Started On,Finished On\nEckert-Mauchly,Senior Mathematician,Built the first linker and COBOL compiler.,Philadelphia,1949,1955\n"
+    );
+    zip.file("Skills.csv", "Name\nCompilers\nCOBOL\n");
+
+    const buf = await zip.generateAsync({ type: "uint8array" });
+    const result = await parseLinkedInExportZip(buf);
+
+    expect(result.stats.source).toBe("linkedin-zip");
+    expect(result.seed.basics?.name).toBe("Grace Hopper");
+    expect(result.seed.work?.[0]?.company).toBe("Eckert-Mauchly");
+    expect(result.seed.skills?.[0]?.keywords).toEqual(["Compilers", "COBOL"]);
+  });
+
+  it("parses LinkedIn Save-to-PDF text and preserves locked work bullets when merging", () => {
+    const sample = `Jane Doe\nStaff Backend Engineer\nAustin, TX\nContact\njane@dev.io\nlinkedin.com/in/janedoe\nTop Skills\nGo\nPostgreSQL\nExperience\nAcme Corp\nStaff Engineer\nJan 2022 - Present\nBuilt distributed rate limiter handling 40k RPS across 6 clusters.`;
+    const parsed = heuristicParseLinkedInPdfText(sample);
+    expect(parsed.basics?.name).toBe("Jane Doe");
+    expect(parsed.basics?.email).toBe("jane@dev.io");
+    expect(parsed.work?.length).toBe(1);
+    expect(parsed.skills?.[0]?.keywords).toContain("Go");
+
+    const merged = mergeLinkedInSeedIntoResume(DEFAULT_RESUME, parsed);
+    const preservedLocked = merged.work.flatMap((w) => w.highlights).filter((h) => h.locked);
+    expect(preservedLocked.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
+  it("synthesizes, diffs, and tailors deterministically without touching locked entries", async () => {
+    const digest = {
+      username: "octocat",
+      name: "The Octocat",
+      bio: "Systems Builder",
+      company: "GitHub",
+      location: "San Francisco",
+      blog: "https://octocat.dev",
+      email: null,
+      avatarUrl: null,
+      followers: 100,
+      publicRepos: 5,
+      fetchedAt: new Date().toISOString(),
+      repos: [
+        {
+          name: "turbo-compiler",
+          fullName: "octocat/turbo-compiler",
+          description: "Sub-millisecond WASM build pipeline",
+          url: "https://github.com/octocat/turbo-compiler",
+          stars: 340,
+          forks: 22,
+          language: "Rust",
+          topics: ["wasm", "compiler"],
+          updatedAt: new Date().toISOString(),
+          pushedAt: new Date().toISOString(),
+          dependencies: ["tokio", "wasm-bindgen"],
+          recentMergedPrs: ["Add incremental caching"],
+          recentCommits: ["feat: parallelize codegen"],
+        },
+      ],
+    };
+
+    const synth = deterministicSynthesizeFromGitHub(digest);
+    expect(synth.projects[0]?.name).toBe("turbo-compiler");
+
+    const diff = await diffAndProposeUpdates({
+      model: null,
+      providerLabel: "Deterministic",
+      currentResume: DEFAULT_RESUME,
+      githubDigest: digest,
+    });
+    expect(diff.patch.items.length).toBe(1);
+    expect(diff.patch.items[0]?.title).toContain("turbo-compiler");
+
+    const tailored = await tailorForJobDescription({
+      model: null,
+      providerLabel: "Deterministic",
+      resume: DEFAULT_RESUME,
+      jobDescription: "Looking for TypeScript, Next.js, Rust, WebAssembly, and Docker experience.",
+    });
+    expect(tailored.analysis.matchScore).toBeGreaterThan(50);
+    expect(tailored.analysis.matchedKeywords.length).toBeGreaterThan(0);
+  });
+});

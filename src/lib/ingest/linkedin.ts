@@ -309,6 +309,31 @@ export async function parseLinkedInPdfText(
  */
 export function mergeLinkedInSeedIntoResume(current: Resume, seed: Partial<Resume>): Resume {
   const b = seed.basics;
+  const lockedWorkEntries = current.work.filter((w) => w.highlights.some((h) => h.locked));
+  let mergedWork = current.work;
+  if (seed.work && seed.work.length > 0) {
+    const incomingCompanies = new Set(seed.work.map((w) => w.company.toLowerCase()));
+    const preserved = lockedWorkEntries.filter((w) => !incomingCompanies.has(w.company.toLowerCase()));
+    const incomingWithLockedPreserved = seed.work.map((incoming) => {
+      const prev = current.work.find(
+        (w) => w.company.toLowerCase() === incoming.company.toLowerCase()
+      );
+      if (!prev) return incoming;
+      const lockedHighlights = prev.highlights.filter((h) => h.locked);
+      if (lockedHighlights.length === 0) return incoming;
+      return {
+        ...incoming,
+        highlights: [
+          ...lockedHighlights,
+          ...incoming.highlights.filter(
+            (h) => !lockedHighlights.some((lh) => lh.text === h.text)
+          ),
+        ],
+      };
+    });
+    mergedWork = [...preserved, ...incomingWithLockedPreserved];
+  }
+
   return {
     ...current,
     meta: {
@@ -324,7 +349,7 @@ export function mergeLinkedInSeedIntoResume(current: Resume, seed: Partial<Resum
       linkedin: b?.linkedin || current.basics.linkedin,
       summary: b?.summary ?? current.basics.summary,
     },
-    work: seed.work && seed.work.length > 0 ? seed.work : current.work,
+    work: mergedWork,
     education: seed.education && seed.education.length > 0 ? seed.education : current.education,
     skills:
       seed.skills && seed.skills.length > 0

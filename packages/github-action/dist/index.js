@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 function getInput(name, fallback = "") {
-    const envKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
-    return (process.env[envKey] ?? fallback).trim();
+    const hyphenKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
+    const underscoreKey = `INPUT_${name.replace(/[- ]/g, "_").toUpperCase()}`;
+    return (process.env[hyphenKey] ?? process.env[underscoreKey] ?? fallback).trim();
 }
 async function runCmd(cmd, args, cwd = process.cwd()) {
     const { stdout } = await execFileAsync(cmd, args, { cwd });
@@ -104,6 +106,8 @@ async function main() {
     const resumePath = getInput("resume-path", "resume.json");
     const outputPdf = getInput("output-pdf", "resume.pdf");
     const template = getInput("template", "jake-ats");
+    const dryRun = getInput("dry-run", "false") === "true" || process.argv.includes("--dry-run");
+    const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
     const aiProvider = getInput("ai-provider", "none");
     const aiApiKey = getInput("ai-api-key", "");
     const aiModel = getInput("ai-model", "");
@@ -139,7 +143,7 @@ async function main() {
         };
     }
     const ghUsername = currentResume.basics.github || owner;
-    const repos = await githubApi(`https://api.github.com/users/${encodeURIComponent(ghUsername)}/repos?per_page=20&sort=pushed&type=owner`, token);
+    const repos = await githubApi(`${apiBase}/users/${encodeURIComponent(ghUsername)}/repos?per_page=20&sort=pushed&type=owner`, token);
     const existingNames = new Set(currentResume.projects.map((p) => p.name.toLowerCase()));
     const candidates = repos
         .filter((r) => !r.fork && !r.archived && !existingNames.has(r.name.toLowerCase()))
@@ -181,16 +185,46 @@ async function main() {
     currentResume.meta.lastSyncedAt = new Date().toISOString();
     await fs.writeFile(resumePath, JSON.stringify(currentResume, null, 2) + "\n", "utf8");
     // Compile PDF + PNG preview using Typst CLI if installed on runner
-    const typFile = path.resolve(process.cwd(), "templates", `${template}.typ`);
-    let hasPreviewPng = false;
-    try {
-        await fs.access(typFile);
-        await runCmd("typst", ["compile", typFile, outputPdf]);
-        await runCmd("typst", ["compile", typFile, "preview.png", "--pages", "1", "--ppi", "144"]);
-        hasPreviewPng = true;
+    const actionRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+    const candidateTemplates = [
+        path.resolve(process.cwd(), "templates", `${template}.typ`),
+        path.resolve(actionRoot, "templates", `${template}.typ`),
+    ];
+    let resolvedTemplatePath = null;
+    for (const candidate of candidateTemplates) {
+        try {
+            await fs.access(candidate);
+            resolvedTemplatePath = candidate;
+            break;
+        }
+        catch {
+            // try next location
+        }
     }
-    catch (err) {
-        console.warn("Typst CLI compilation skipped or unavailable:", err);
+    let hasPreviewPng = false;
+    if (resolvedTemplatePath) {
+        const resumeDir = path.dirname(path.resolve(resumePath));
+        const tempTyp = path.join(resumeDir, ".commitcv-temp.typ");
+        try {
+            const tplSource = await fs.readFile(resolvedTemplatePath, "utf8");
+            await fs.writeFile(tempTyp, tplSource, "utf8");
+            await runCmd("typst", ["compile", tempTyp, outputPdf]);
+            await runCmd("typst", ["compile", tempTyp, "preview.png", "--pages", "1", "--ppi", "144"]);
+            hasPreviewPng = true;
+        }
+        catch (err) {
+            console.warn("Typst CLI compilation skipped or unavailable:", err);
+        }
+        finally {
+            await fs.rm(tempTyp, { force: true }).catch(() => { });
+        }
+    }
+    else {
+        console.warn(`Template ${template}.typ not found; skipping Typst compilation.`);
+    }
+    if (dryRun) {
+        console.log("Dry run complete. Updated resume.json with changes:\n" + changeDescriptions.join("\n"));
+        return;
     }
     const branchName = `commitcv/update-${new Date().toISOString().slice(0, 10)}`;
     await runCmd("git", ["config", "user.name", "commitcv-bot"]);
@@ -202,12 +236,22 @@ async function main() {
     await runCmd("git", ["add", ...filesToStage]);
     await runCmd("git", ["commit", "-m", `chore(resume): sync ${candidates.length} GitHub project(s)`]);
     await runCmd("git", ["push", "-f", "origin", branchName]);
-    const repoMeta = await githubApi(`https://api.github.com/repos/${owner}/${repoName}`, token);
+    const repoMeta = await githubApi(`${apiBase}/repos/${owner}/${repoName}`, token);
     const previewSection = hasPreviewPng
         ? `\n### Rendered Resume Preview\n![CommitCV Resume Preview](https://raw.githubusercontent.com/${owner}/${repoName}/${branchName}/preview.png)\n`
         : "";
     const prBody = `## CommitCV Automated Resume Sync\n\nDetected new GitHub engineering activity and proposed the following additions (all \`locked: true\` bullets were preserved untouched):\n\n${changeDescriptions.join("\n")}\n${previewSection}\nMerge this PR to publish the updated resume PDF.`;
-    const pr = await githubApi(`https://api.github.com/repos/${owner}/${repoName}/pulls`, token, {
+    const existingPrs = await githubApi(`${apiBase}/repos/${owner}/${repoName}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branchName}`)}`, token);
+    if (existingPrs[0]) {
+        await githubApi(`${apiBase}/repos/${owner}/${repoName}/pulls/${existingPrs[0].number}`, token, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: prBody }),
+        });
+        console.log(`Updated existing CommitCV PR: ${existingPrs[0].html_url}`);
+        return;
+    }
+    const pr = await githubApi(`${apiBase}/repos/${owner}/${repoName}/pulls`, token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

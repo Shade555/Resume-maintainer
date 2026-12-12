@@ -13,10 +13,27 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
 });
 
+const appName = process.env.NEXT_PUBLIC_APP_NAME || "CommitCV";
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+
 export const metadata: Metadata = {
-  title: `${process.env.NEXT_PUBLIC_APP_NAME || "CommitCV"} — CI/CD for Your Career`,
+  metadataBase: new URL(baseUrl),
+  title: `${appName} — CI/CD for Your Career`,
   description:
     "Auto-sync GitHub activity & LinkedIn exports into an ATS-proof 1-page PDF via Typst WASM & automated Pull Requests.",
+  openGraph: {
+    title: `${appName} — CI/CD for Your Career`,
+    description:
+      "Turn GitHub repos, manifests & merged PRs into a verified 1-page ATS PDF in <100ms via Typst WASM.",
+    type: "website",
+    siteName: appName,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${appName} — CI/CD for Your Career`,
+    description:
+      "Turn GitHub repos, manifests & merged PRs into a verified 1-page ATS PDF in <100ms via Typst WASM.",
+  },
 };
 
 export default function RootLayout({

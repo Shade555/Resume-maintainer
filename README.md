@@ -2,6 +2,7 @@
 
 > **CI/CD for your resume.** Auto-sync GitHub engineering activity and compliant LinkedIn exports into an ATS-verified 1-page PDF via Typst WebAssembly and automated Pull Requests — built with a tactile skeuomorphic hardware-console UI.
 
+[![CI](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml/badge.svg)](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Renderer: Typst WASM](https://img.shields.io/badge/Renderer-Typst_WASM_%3C100ms-f59e0b.svg)](#4-sub-100ms-typst-wasm-compiler-auto-1-page-fit--deterministic-tex-exporter)
 [![AI Modes](https://img.shields.io/badge/AI-Hosted%20%7C%20BYOK%20%7C%20Ollama-10b981.svg)](#2-3-mode-ai-provider-architecture)
@@ -125,18 +126,20 @@ Each subsystem below is implemented and wired end-to-end in this repository.
 - **Details:**
   - Scheduled/release-triggered TypeScript GitHub Action that scans recent GitHub activity, updates `resume.json` (preserving `locked: true` bullets), compiles `resume.pdf` and `preview.png` via Typst CLI, pushes a `commitcv/update-YYYY-MM-DD` branch, and opens a Pull Request with a Markdown summary + embedded `preview.png` image.
 
-### 9. Docker Self-Host & Marketing Launch Kit
-- **Files:** `Dockerfile`, `docker-compose.yml`, `.env.example`, `docs/MARKETING_LAUNCH_KIT.md`
+### 9. Docker Self-Host & Database Bootstrapping
+- **Files:** `Dockerfile`, `docker-compose.yml`, `drizzle.config.ts`, `drizzle/`, `.env.example`
 - **Details:**
   - Multi-stage `Dockerfile` bundling Next.js standalone output and the lightweight Typst CLI binary (`<50MB`), paired with `docker-compose.yml` (`app`, `postgres`, and `--profile ollama`).
-  - Ready-to-use launch copy for Show HN, `r/LocalLLaMA`, `r/selfhosted`, X/Twitter, and demo-capture playbook in [`docs/MARKETING_LAUNCH_KIT.md`](./docs/MARKETING_LAUNCH_KIT.md).
+  - Automatic PostgreSQL table creation (`users`, `resumes`, and `resumes_username_slug_idx`) on startup with zero manual CLI steps required, plus generated `drizzle/` SQL migrations for Drizzle Kit workflows.
 
 ---
 
-## Production Build
+## Verification & Production Build
 
 ```bash
 npm run typecheck
+npm test
+npx tsc -p packages/github-action/tsconfig.json
 npm run build
 npm run start
 ```

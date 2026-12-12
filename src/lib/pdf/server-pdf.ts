@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,9 +13,13 @@ const execFileAsync = promisify(execFile);
  */
 export async function extractTextFromPdfServer(pdfBytes: Uint8Array): Promise<string> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const stdFontsDir = path.join(process.cwd(), "node_modules", "pdfjs-dist", "standard_fonts");
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(pdfBytes),
     useWorkerFetch: false,
+    ...(existsSync(stdFontsDir)
+      ? { standardFontDataUrl: `${stdFontsDir}${path.sep}` }
+      : {}),
   });
   const doc = await loadingTask.promise;
   const parts: string[] = [];

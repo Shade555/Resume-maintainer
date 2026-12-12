@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { diffAndProposeUpdates } from "@/lib/ai/agents";
-import { getLanguageModel, parseAIConfigFromHeaders } from "@/lib/ai/provider";
+import {
+  enforceHostedRateLimit,
+  getLanguageModel,
+  parseAIConfigFromHeaders,
+} from "@/lib/ai/provider";
 import { getCurrentSession } from "@/lib/auth/session";
 import { mineGitHubProfile } from "@/lib/ingest/github";
 import { ResumeSchema } from "@/lib/schema/resume";
@@ -26,6 +30,13 @@ export async function POST(req: Request) {
     });
 
     const aiConfig = parseAIConfigFromHeaders(req.headers);
+    const rate = enforceHostedRateLimit(req, aiConfig, "hosted-ai", 15);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Hosted rate limit reached. Switch to BYOK or Local Ollama in Settings." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
+    }
     const resolved = getLanguageModel(aiConfig);
 
     const { patch, meta } = await diffAndProposeUpdates({

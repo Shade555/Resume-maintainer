@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -64,8 +65,9 @@ interface ResumeJson {
 }
 
 function getInput(name: string, fallback = ""): string {
-  const envKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
-  return (process.env[envKey] ?? fallback).trim();
+  const hyphenKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
+  const underscoreKey = `INPUT_${name.replace(/[- ]/g, "_").toUpperCase()}`;
+  return (process.env[hyphenKey] ?? process.env[underscoreKey] ?? fallback).trim();
 }
 
 async function runCmd(cmd: string, args: string[], cwd = process.cwd()): Promise<string> {
@@ -184,6 +186,8 @@ async function main() {
   const resumePath = getInput("resume-path", "resume.json");
   const outputPdf = getInput("output-pdf", "resume.pdf");
   const template = getInput("template", "jake-ats");
+  const dryRun = getInput("dry-run", "false") === "true" || process.argv.includes("--dry-run");
+  const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
   const aiProvider = getInput("ai-provider", "none");
   const aiApiKey = getInput("ai-api-key", "");
   const aiModel = getInput("ai-model", "");
@@ -234,7 +238,7 @@ async function main() {
       pushed_at: string;
     }>
   >(
-    `https://api.github.com/users/${encodeURIComponent(ghUsername)}/repos?per_page=20&sort=pushed&type=owner`,
+    `${apiBase}/users/${encodeURIComponent(ghUsername)}/repos?per_page=20&sort=pushed&type=owner`,
     token
   );
 
@@ -288,15 +292,44 @@ async function main() {
   await fs.writeFile(resumePath, JSON.stringify(currentResume, null, 2) + "\n", "utf8");
 
   // Compile PDF + PNG preview using Typst CLI if installed on runner
-  const typFile = path.resolve(process.cwd(), "templates", `${template}.typ`);
+  const actionRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const candidateTemplates = [
+    path.resolve(process.cwd(), "templates", `${template}.typ`),
+    path.resolve(actionRoot, "templates", `${template}.typ`),
+  ];
+  let resolvedTemplatePath: string | null = null;
+  for (const candidate of candidateTemplates) {
+    try {
+      await fs.access(candidate);
+      resolvedTemplatePath = candidate;
+      break;
+    } catch {
+      // try next location
+    }
+  }
+
   let hasPreviewPng = false;
-  try {
-    await fs.access(typFile);
-    await runCmd("typst", ["compile", typFile, outputPdf]);
-    await runCmd("typst", ["compile", typFile, "preview.png", "--pages", "1", "--ppi", "144"]);
-    hasPreviewPng = true;
-  } catch (err) {
-    console.warn("Typst CLI compilation skipped or unavailable:", err);
+  if (resolvedTemplatePath) {
+    const resumeDir = path.dirname(path.resolve(resumePath));
+    const tempTyp = path.join(resumeDir, ".commitcv-temp.typ");
+    try {
+      const tplSource = await fs.readFile(resolvedTemplatePath, "utf8");
+      await fs.writeFile(tempTyp, tplSource, "utf8");
+      await runCmd("typst", ["compile", tempTyp, outputPdf]);
+      await runCmd("typst", ["compile", tempTyp, "preview.png", "--pages", "1", "--ppi", "144"]);
+      hasPreviewPng = true;
+    } catch (err) {
+      console.warn("Typst CLI compilation skipped or unavailable:", err);
+    } finally {
+      await fs.rm(tempTyp, { force: true }).catch(() => {});
+    }
+  } else {
+    console.warn(`Template ${template}.typ not found; skipping Typst compilation.`);
+  }
+
+  if (dryRun) {
+    console.log("Dry run complete. Updated resume.json with changes:\n" + changeDescriptions.join("\n"));
+    return;
   }
 
   const branchName = `commitcv/update-${new Date().toISOString().slice(0, 10)}`;
@@ -311,7 +344,7 @@ async function main() {
   await runCmd("git", ["push", "-f", "origin", branchName]);
 
   const repoMeta = await githubApi<{ default_branch: string }>(
-    `https://api.github.com/repos/${owner}/${repoName}`,
+    `${apiBase}/repos/${owner}/${repoName}`,
     token
   );
 
@@ -321,8 +354,27 @@ async function main() {
 
   const prBody = `## CommitCV Automated Resume Sync\n\nDetected new GitHub engineering activity and proposed the following additions (all \`locked: true\` bullets were preserved untouched):\n\n${changeDescriptions.join("\n")}\n${previewSection}\nMerge this PR to publish the updated resume PDF.`;
 
+  const existingPrs = await githubApi<Array<{ html_url: string; number: number }>>(
+    `${apiBase}/repos/${owner}/${repoName}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branchName}`)}`,
+    token
+  );
+
+  if (existingPrs[0]) {
+    await githubApi(
+      `${apiBase}/repos/${owner}/${repoName}/pulls/${existingPrs[0].number}`,
+      token,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: prBody }),
+      }
+    );
+    console.log(`Updated existing CommitCV PR: ${existingPrs[0].html_url}`);
+    return;
+  }
+
   const pr = await githubApi<{ html_url: string }>(
-    `https://api.github.com/repos/${owner}/${repoName}/pulls`,
+    `${apiBase}/repos/${owner}/${repoName}/pulls`,
     token,
     {
       method: "POST",

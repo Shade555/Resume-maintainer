@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { synthesizeResumeFromSources } from "@/lib/ai/agents";
 import {
-  checkHostedRateLimit,
+  enforceHostedRateLimit,
   getLanguageModel,
   parseAIConfigFromHeaders,
 } from "@/lib/ai/provider";
@@ -21,18 +21,18 @@ export async function POST(req: Request) {
     const body = BodySchema.parse(await req.json());
     const aiConfig = parseAIConfigFromHeaders(req.headers);
 
-    if (aiConfig.mode === "hosted" && aiConfig.apiKey) {
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-      const rate = checkHostedRateLimit(`synth:${ip}`, 10);
-      if (!rate.allowed) {
-        return NextResponse.json(
-          {
-            error:
-              "Free hosted tier daily limit reached. Switch to Bring Your Own Key (BYOK) or Local Ollama in Settings for unlimited runs.",
-          },
-          { status: 429 }
-        );
-      }
+    const rate = enforceHostedRateLimit(req, aiConfig, "hosted-ai", 15);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Free hosted tier daily limit reached. Switch to Bring Your Own Key (BYOK) or Local Ollama in Settings for unlimited runs.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSec) },
+        }
+      );
     }
 
     const session = await getCurrentSession();

@@ -229,3 +229,24 @@ export function checkHostedRateLimit(
   current.count += 1;
   return { allowed: true, remaining: limit - current.count, resetAt: current.resetAt };
 }
+
+export function enforceHostedRateLimit(
+  req: Request,
+  config: ResolvedAIRequestConfig,
+  bucket = "ai",
+  limit = 10
+): { allowed: true; remaining?: number } | { allowed: false; retryAfterSec: number } {
+  if (config.mode !== "hosted") {
+    return { allowed: true };
+  }
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "local";
+  const result = checkHostedRateLimit(`${bucket}:${ip}`, limit);
+  if (!result.allowed) {
+    const retryAfterSec = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, remaining: result.remaining };
+}

@@ -35,6 +35,10 @@ inputs:
     description: "Typst template name (jake-ats | minimal-mono | compact-tech)"
     required: false
     default: "jake-ats"
+  dry-run:
+    description: "If true, writes updated files locally without pushing or opening a PR"
+    required: false
+    default: "false"
 outputs:
   pr-url:
     description: "URL of the opened Pull Request, if updates were detected"

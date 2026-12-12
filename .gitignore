@@ -26,11 +26,9 @@ Thumbs.db
 public/wasm/*.wasm
 public/pdfjs/*.mjs
 
-# Installed agent skills
+# Installed agent skills & local agent/pitch workspaces
 .agents/
 skills-lock.json
-
-# Remotion pitch project deps & cache (rendered MP4 & source are kept)
-pitch/node_modules/
-pitch/.remotion/
-pitch/out/
+AGENTS.md
+context.md
+pitch/
