@@ -18,7 +18,7 @@ export async function extractTextFromPdfServer(pdfBytes: Uint8Array): Promise<st
     data: new Uint8Array(pdfBytes),
     useWorkerFetch: false,
     ...(existsSync(stdFontsDir)
-      ? { standardFontDataUrl: `${stdFontsDir}${path.sep}` }
+      ? { standardFontDataUrl: `${stdFontsDir.replaceAll("\\", "/")}/` }
       : {}),
   });
   const doc = await loadingTask.promise;
