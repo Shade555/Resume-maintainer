@@ -25,3 +25,12 @@ Thumbs.db
 # Copied runtime WASM / worker assets (populated via postinstall)
 public/wasm/*.wasm
 public/pdfjs/*.mjs
+
+# Installed agent skills
+.agents/
+skills-lock.json
+
+# Remotion pitch project deps & cache (rendered MP4 & source are kept)
+pitch/node_modules/
+pitch/.remotion/
+pitch/out/
