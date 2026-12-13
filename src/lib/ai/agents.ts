@@ -1,8 +1,13 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import {
+  buildNormalizedSkillCategories,
+  normalizeProjectStack,
+} from "@/lib/ingest/normalize-skills";
+import {
   type GitHubDigest,
   type Highlight,
+  type LeadershipEntry,
   type ProjectEntry,
   type Resume,
   type ResumePatch,
@@ -32,19 +37,198 @@ function extractJsonObject(raw: string): string {
 }
 
 /**
+ * Coerces common LLM JSON structural drift (missing optional arrays/meta, string highlights, null fields)
+ * into the canonical shape before Zod validation so smaller/OpenAI-compatible models succeed reliably.
+ */
+function coerceResumeLikePayload(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+
+  const normalizeHighlights = (items: unknown, prefix: string, defaultSource: "ai" | "linkedin" = "ai") => {
+    if (!Array.isArray(items)) return [];
+    return items
+      .map((item, idx) => {
+        if (typeof item === "string") {
+          const text = item.replace(/^[•\-*]\s*/, "").trim();
+          return text
+            ? { id: `${prefix}-${idx + 1}`, text, source: defaultSource, locked: false }
+            : null;
+        }
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          const text = typeof rec.text === "string" ? rec.text.replace(/^[•\-*]\s*/, "").trim() : "";
+          if (!text) return null;
+          return {
+            id: typeof rec.id === "string" && rec.id ? rec.id : `${prefix}-${idx + 1}`,
+            text,
+            source:
+              rec.source === "github" ||
+              rec.source === "linkedin" ||
+              rec.source === "manual" ||
+              rec.source === "ai"
+                ? rec.source
+                : defaultSource,
+            locked: Boolean(rec.locked),
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+  };
+
+  if (obj.meta && typeof obj.meta === "object") {
+    const m = obj.meta as Record<string, unknown>;
+    obj.meta = {
+      theme:
+        m.theme === "classic-academic" ||
+        m.theme === "jake-ats" ||
+        m.theme === "minimal-mono" ||
+        m.theme === "compact-tech"
+          ? m.theme
+          : "classic-academic",
+      targetPageCount: m.targetPageCount === 2 ? 2 : 1,
+      showEmptySections: typeof m.showEmptySections === "boolean" ? m.showEmptySections : true,
+      lastSyncedAt: typeof m.lastSyncedAt === "string" ? m.lastSyncedAt : new Date().toISOString(),
+      lockedFieldIds: Array.isArray(m.lockedFieldIds) ? m.lockedFieldIds : [],
+    };
+  } else {
+    obj.meta = {
+      theme: "classic-academic",
+      targetPageCount: 1,
+      showEmptySections: true,
+      lastSyncedAt: new Date().toISOString(),
+      lockedFieldIds: [],
+    };
+  }
+
+  if (obj.basics && typeof obj.basics === "object") {
+    const b = obj.basics as Record<string, unknown>;
+    obj.basics = {
+      name: typeof b.name === "string" ? b.name : "",
+      label: typeof b.label === "string" ? b.label : "",
+      email: typeof b.email === "string" ? b.email : "",
+      phone: typeof b.phone === "string" ? b.phone : "",
+      location: typeof b.location === "string" ? b.location : "",
+      url: typeof b.url === "string" ? b.url : "",
+      github: typeof b.github === "string" ? b.github : "",
+      linkedin: typeof b.linkedin === "string" ? b.linkedin : "",
+      summary: typeof b.summary === "string" ? b.summary : "",
+    };
+  }
+
+  obj.work = Array.isArray(obj.work)
+    ? obj.work.map((w, idx) => {
+        const rec = (w ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `work-${idx + 1}`,
+          company: typeof rec.company === "string" ? rec.company : "Organization",
+          position: typeof rec.position === "string" ? rec.position : "Software Engineer",
+          location: typeof rec.location === "string" ? rec.location : "",
+          startDate: typeof rec.startDate === "string" ? rec.startDate : "",
+          endDate: typeof rec.endDate === "string" && rec.endDate ? rec.endDate : "Present",
+          highlights: normalizeHighlights(rec.highlights, `wh-${idx + 1}`, "linkedin"),
+        };
+      })
+    : [];
+
+  obj.projects = Array.isArray(obj.projects)
+    ? obj.projects.map((p, idx) => {
+        const rec = (p ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `proj-${idx + 1}`,
+          name: typeof rec.name === "string" ? rec.name : `Project ${idx + 1}`,
+          ...(typeof rec.subtitle === "string" && rec.subtitle.trim()
+            ? { subtitle: rec.subtitle.trim() }
+            : {}),
+          ...(typeof rec.repoFullName === "string" && rec.repoFullName
+            ? { repoFullName: rec.repoFullName }
+            : {}),
+          url: typeof rec.url === "string" ? rec.url : "",
+          techStack: Array.isArray(rec.techStack)
+            ? rec.techStack.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+            : [],
+          highlights: normalizeHighlights(rec.highlights, `ph-${idx + 1}`, "ai"),
+          visible: typeof rec.visible === "boolean" ? rec.visible : true,
+        };
+      })
+    : [];
+
+  obj.education = Array.isArray(obj.education)
+    ? obj.education.map((e, idx) => {
+        const rec = (e ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `edu-${idx + 1}`,
+          institution: typeof rec.institution === "string" ? rec.institution : "University",
+          area: typeof rec.area === "string" ? rec.area : "",
+          studyType: typeof rec.studyType === "string" ? rec.studyType : "",
+          startDate: typeof rec.startDate === "string" ? rec.startDate : "",
+          endDate: typeof rec.endDate === "string" ? rec.endDate : "",
+          ...(typeof rec.gpa === "string" && rec.gpa.trim() ? { gpa: rec.gpa.trim() } : {}),
+        };
+      })
+    : [];
+
+  obj.leadership = Array.isArray(obj.leadership)
+    ? obj.leadership.map((l, idx) => {
+        const rec = (l ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `lead-${idx + 1}`,
+          role: typeof rec.role === "string" ? rec.role : "Contributor",
+          organization: typeof rec.organization === "string" ? rec.organization : "Organization",
+          startDate: typeof rec.startDate === "string" ? rec.startDate : "",
+          endDate: typeof rec.endDate === "string" && rec.endDate ? rec.endDate : "Present",
+          description: typeof rec.description === "string" ? rec.description : "",
+        };
+      })
+    : [];
+
+  obj.skills = Array.isArray(obj.skills)
+    ? obj.skills.map((s, idx) => {
+        const rec = (s ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `skill-${idx + 1}`,
+          category: typeof rec.category === "string" ? rec.category : "Technical Skills",
+          keywords: Array.isArray(rec.keywords)
+            ? rec.keywords.filter((k): k is string => typeof k === "string" && k.trim().length > 0)
+            : [],
+        };
+      })
+    : [];
+
+  obj.achievements = Array.isArray(obj.achievements)
+    ? obj.achievements.map((a, idx) => {
+        const rec = (a ?? {}) as Record<string, unknown>;
+        return {
+          id: typeof rec.id === "string" && rec.id ? rec.id : `ach-${idx + 1}`,
+          title: typeof rec.title === "string" ? rec.title : "Certification",
+          ...(typeof rec.issuer === "string" && rec.issuer.trim() ? { issuer: rec.issuer.trim() } : {}),
+          ...(typeof rec.date === "string" && rec.date.trim() ? { date: rec.date.trim() } : {}),
+          ...(typeof rec.description === "string" && rec.description.trim()
+            ? { description: rec.description.trim() }
+            : {}),
+        };
+      })
+    : [];
+
+  return obj;
+}
+
+/**
  * Generates a Zod-validated object using Vercel AI SDK's Output.object(),
- * with an automatic JSON-extraction & 1-shot repair fallback for smaller local models (Ollama/LM Studio).
+ * with an automatic JSON-extraction & 1-shot repair fallback for Groq / OpenAI-compatible / Ollama models.
  */
 export async function generateStructuredObject<T>({
   model,
   schema,
   system,
   prompt,
+  coerce,
 }: {
   model: LanguageModel;
   schema: z.ZodType<T>;
   system: string;
   prompt: string;
+  coerce?: (raw: unknown) => unknown;
 }): Promise<T> {
   try {
     const res = await generateText({
@@ -58,12 +242,12 @@ export async function generateStructuredObject<T>({
       return res.output;
     }
   } catch {
-    // Fall through to raw JSON generation + repair for local/compat models
+    // Fall through to raw JSON generation + coercion + repair for Groq / local models
   }
 
   const rawAttempt = await generateText({
     model,
-    system: `${system}\n\nCRITICAL: Respond with ONLY a single valid JSON object. Do not wrap in markdown or prose.`,
+    system: `${system}\n\nCRITICAL: Respond with ONLY a single valid JSON object matching the exact requested keys. Do not wrap in markdown fences or prose.`,
     prompt,
     temperature: 0.2,
   });
@@ -71,7 +255,8 @@ export async function generateStructuredObject<T>({
   const candidateJson = extractJsonObject(rawAttempt.text);
   try {
     const parsed = JSON.parse(candidateJson);
-    const validated = schema.safeParse(parsed);
+    const coerced = coerce ? coerce(parsed) : parsed;
+    const validated = schema.safeParse(coerced);
     if (validated.success) {
       return validated.data;
     }
@@ -83,7 +268,8 @@ export async function generateStructuredObject<T>({
       prompt: `Validation errors:\n${JSON.stringify(validated.error.issues, null, 2)}\n\nBroken JSON:\n${candidateJson}`,
       temperature: 0.1,
     });
-    const repaired = schema.parse(JSON.parse(extractJsonObject(repairAttempt.text)));
+    const repairedRaw = JSON.parse(extractJsonObject(repairAttempt.text));
+    const repaired = schema.parse(coerce ? coerce(repairedRaw) : repairedRaw);
     return repaired;
   } catch (err) {
     throw new Error(
@@ -93,114 +279,100 @@ export async function generateStructuredObject<T>({
 }
 
 const RESUME_WRITER_SYSTEM = `You are an expert Staff Engineering Career Coach and ATS Resume Architect.
-Convert raw GitHub engineering artifacts (and optional LinkedIn history) into a crisp, high-signal, ATS-friendly JSON resume.
+Convert raw GitHub engineering artifacts (and optional LinkedIn/existing resume data) into an executive-ready, ATS-friendly JSON resume structured cleanly across all core resume sections.
 
 STRICT RULES:
-1. Follow the XYZ bullet formula wherever data supports it: "Accomplished [X] as measured by [Y] by doing [Z]".
-2. Use strong active engineering verbs (Architected, Engineered, Automated, Reduced, Designed, Shipped).
-3. NEVER invent metrics, percentages, revenue numbers, or user counts that are not present in the source data. If exact numbers aren't available, quantify concrete architectural scope (e.g., endpoints, modules, languages, dependency surface, release cadence).
-4. Zero fluff adjectives ("passionate", "hardworking", "synergy", "rockstar", "team player").
-5. Group technical skills cleanly into 3-4 categories: "Languages", "Frameworks & Libraries", "Databases & Infrastructure", "Tools & Platforms".
-6. Keep bullets concise (18-28 words max) so the compiled Typst resume fits cleanly on 1 page.
-7. Never write LaTeX or Typst syntax inside JSON strings — output plain, accurate English text.`;
+1. Synthesize a crisp 2-3 sentence basics.summary in standard telegraphic resume voice (NEVER use third-person pronouns like "He builds", "She develops", or repeat the person's full name at the start — write e.g. "Computer Engineering student specializing in Data Science, AI/ML, and full-stack development..."). Ground strictly in the developer's real repos, bio, and stack; zero fluff words ("passionate", "hardworking", "rockstar").
+2. Keep top 3-4 highest-signal projects. For each project provide:
+   - "name": clean project name
+   - "subtitle": crisp 3-6 word descriptor (e.g., "AI-Powered Gamified Mock Interview Platform")
+   - "techStack": ONLY clean human-readable technology names (e.g., "Next.js", "TypeScript", "Supabase", "Groq API", "Three.js") — NEVER raw npm helper packages like "clsx", "lucide-react", "@dnd-kit/core", or "postcss".
+   - "highlights": 2-3 cohesive XYZ-style bullets focusing on system architecture, capabilities built, and technical impact — NEVER paste raw git commit messages (like "Initial commit" or "Updated home.jsx") or leading markdown bullet symbols.
+3. Preserve all work experience, education, leadership, and achievements/certifications provided in the seed, and extract any organization/community leadership from digest.organizations if not already present.
+4. NEVER invent degrees, employers, certifications, percentages (like "30%"), latency numbers, or user/session counts (like "100 concurrent") that do not explicitly appear in the input JSON.
+5. Group skills cleanly under: "Programming Languages", "Artificial Intelligence & Data Science", "Frameworks & Libraries", "Databases & Backend", "Cloud, DevOps & Developer Tools".
+6. Output plain English strings only (no LaTeX or Typst syntax inside JSON fields).`;
 
-function buildTechCategoriesFromDigest(digest: GitHubDigest): Resume["skills"] {
-  const languages = new Set<string>();
-  const frameworks = new Set<string>();
-  const infra = new Set<string>();
+function cleanArtifactText(raw: string): string {
+  return raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/^[•\-*#>\s]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-  const infraKeywords = [
-    "docker",
-    "kubernetes",
-    "postgres",
-    "prisma",
-    "drizzle",
-    "redis",
-    "kafka",
-    "aws",
-    "gcp",
-    "terraform",
-    "github-actions",
-    "supabase",
-    "sqlite",
-    "mongodb",
-    "nginx",
-  ];
+function deriveProjectSubtitle(description: string | null): string | undefined {
+  if (!description) return undefined;
+  const cleaned = cleanArtifactText(description).replace(/\.$/, "");
+  if (cleaned.length < 8) return undefined;
+  const words = cleaned.split(/\s+/).slice(0, 7);
+  return words.join(" ").replace(/[,:;]+$/, "");
+}
 
-  for (const repo of digest.repos) {
-    if (repo.language) languages.add(repo.language);
-    for (const dep of [...repo.dependencies, ...repo.topics]) {
-      const lower = dep.toLowerCase();
-      if (infraKeywords.some((k) => lower.includes(k))) {
-        infra.add(dep);
-      } else if (frameworks.size < 12) {
-        frameworks.add(dep);
-      }
-    }
-  }
-
-  const skills: Resume["skills"] = [];
-  if (languages.size > 0) {
-    skills.push({ id: "skill-lang", category: "Languages", keywords: Array.from(languages).slice(0, 8) });
-  }
-  if (frameworks.size > 0) {
-    skills.push({
-      id: "skill-fw",
-      category: "Frameworks & Libraries",
-      keywords: Array.from(frameworks).slice(0, 10),
-    });
-  }
-  if (infra.size > 0) {
-    skills.push({
-      id: "skill-infra",
-      category: "Infrastructure & Data",
-      keywords: Array.from(infra).slice(0, 8),
-    });
-  }
-  return skills;
+function extractReadmeFeatureSentences(readmeExcerpt: string | undefined): string[] {
+  if (!readmeExcerpt) return [];
+  const skipRe =
+    /(install|npm install|pip install|yarn |pnpm |clone the repo|license|mit license|contributing|getting started|prerequisites|table of contents|env\.example|localhost:|code snippet)/i;
+  return readmeExcerpt
+    .split(/\r?\n|(?<=\.)\s+/)
+    .map((line) => cleanArtifactText(line))
+    .filter(
+      (line) =>
+        line.length >= 32 &&
+        line.length <= 185 &&
+        !line.startsWith("http") &&
+        !line.startsWith("git ") &&
+        !skipRe.test(line)
+    )
+    .slice(0, 3);
 }
 
 /**
- * Deterministic fallback builder when no LLM API key is configured locally.
- * Guarantees the zero-login demo works immediately out of the box.
+ * Deterministic fallback builder when no LLM API key is configured or reachable.
+ * Guarantees crisp normalized skill names, zero raw commit spam, a real Professional Summary,
+ * and full 7-section preservation cleanly out of the box.
  */
 export function deterministicSynthesizeFromGitHub(
   digest: GitHubDigest,
-  existingLinkedIn?: Partial<Resume>
+  existingSeed?: Partial<Resume>
 ): Resume {
   const projects: ProjectEntry[] = digest.repos.slice(0, 4).map((repo, idx) => {
-    const stack = Array.from(
-      new Set([repo.language, ...repo.dependencies.slice(0, 4), ...repo.topics.slice(0, 2)].filter(Boolean))
-    ) as string[];
+    const stack = normalizeProjectStack(repo.language, repo.dependencies, repo.topics);
+    const cleanedDesc = repo.description ? cleanArtifactText(repo.description).replace(/\.$/, "") : "";
+    const subtitle = deriveProjectSubtitle(repo.description);
+    const readmeHighlights = extractReadmeFeatureSentences(repo.readmeExcerpt);
 
     const bullets: Highlight[] = [];
-    if (repo.description) {
+    if (cleanedDesc) {
       bullets.push({
         id: `gh-${idx}-1`,
-        text: `Engineered ${repo.name}${stack.length ? ` using ${stack.slice(0, 3).join(", ")}` : ""}: ${repo.description.replace(/\.$/, "")}.`,
+        text: `Designed and engineered ${repo.name}${stack.length ? ` with ${stack.slice(0, 4).join(", ")}` : ""} to deliver ${cleanedDesc.charAt(0).toLowerCase()}${cleanedDesc.slice(1)}.`,
         source: "github",
         locked: false,
       });
     } else {
       bullets.push({
         id: `gh-${idx}-1`,
-        text: `Built ${repo.name} in ${repo.language || "modern software stack"}${repo.dependencies.length ? ` integrating ${repo.dependencies.slice(0, 3).join(", ")}` : ""}.`,
+        text: `Architected ${repo.name} in ${repo.language || "modern software stack"}${stack.length > 1 ? ` integrating ${stack.slice(1, 4).join(", ")}` : ""}.`,
         source: "github",
         locked: false,
       });
     }
 
-    if (repo.recentMergedPrs.length > 0) {
+    if (readmeHighlights.length > 0) {
+      const featureText = readmeHighlights[0]!.replace(/\.$/, "");
       bullets.push({
         id: `gh-${idx}-2`,
-        text: `Shipped key enhancements including ${repo.recentMergedPrs.slice(0, 2).join(" and ")}${repo.latestRelease ? ` (latest release ${repo.latestRelease.tagName})` : ""}.`,
+        text: `Implemented core architecture featuring ${featureText.charAt(0).toLowerCase()}${featureText.slice(1)}${repo.stars > 0 ? `, earning ${repo.stars} GitHub ${repo.stars === 1 ? "star" : "stars"}` : ""}.`,
         source: "github",
         locked: false,
       });
-    } else if (repo.recentCommits.length > 0) {
+    } else if (stack.length >= 2) {
       bullets.push({
         id: `gh-${idx}-2`,
-        text: `Delivered iterative improvements across ${repo.recentCommits.slice(0, 2).join("; ")}${repo.stars > 0 ? `, earning ${repo.stars} GitHub stars` : ""}.`,
+        text: `Built modular application components leveraging ${stack.slice(0, 4).join(", ")}${repo.latestRelease ? ` with versioned release ${repo.latestRelease.tagName}` : ""}.`,
         source: "github",
         locked: false,
       });
@@ -209,9 +381,10 @@ export function deterministicSynthesizeFromGitHub(
     return {
       id: `proj-${idx + 1}`,
       name: repo.name,
+      ...(subtitle ? { subtitle } : {}),
       repoFullName: repo.fullName,
       url: repo.url,
-      techStack: stack.slice(0, 5),
+      techStack: stack,
       metrics: {
         stars: repo.stars,
         forks: repo.forks,
@@ -222,34 +395,71 @@ export function deterministicSynthesizeFromGitHub(
     };
   });
 
-  const liBasics = existingLinkedIn?.basics;
+  const skillCategories =
+    existingSeed?.skills && existingSeed.skills.length > 0
+      ? existingSeed.skills
+      : buildNormalizedSkillCategories(digest);
+
+  const topLangs = Array.from(
+    new Set(digest.repos.map((r) => r.language).filter((l): l is string => Boolean(l)))
+  ).slice(0, 4);
+  const topStack = skillCategories
+    .flatMap((c) => c.keywords)
+    .slice(0, 6);
+
+  const liBasics = existingSeed?.basics;
+  const synthesizedSummary =
+    liBasics?.summary?.trim() ||
+    [
+      digest.bio ? cleanArtifactText(digest.bio).replace(/\.$/, "") + "." : null,
+      `Software engineer with hands-on experience building full-stack and systems software${topLangs.length ? ` in ${topLangs.join(", ")}` : ""}.`,
+      topStack.length >= 2
+        ? `Core technical strengths span ${topStack.join(", ")}, backed by ${digest.publicRepos} public repositories and shipped open-source projects.`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+  const orgLeadership: LeadershipEntry[] =
+    digest.organizations?.map((org, idx) => ({
+      id: `gh-org-${idx + 1}`,
+      role: "Organization Member & Contributor",
+      organization: org.login,
+      startDate: "",
+      endDate: "Present",
+      description: org.description?.trim() || `Contributed to shared engineering repositories under @${org.login}.`,
+    })) ?? [];
+
+  const leadership =
+    existingSeed?.leadership && existingSeed.leadership.length > 0
+      ? existingSeed.leadership
+      : orgLeadership;
 
   return ResumeSchema.parse({
     meta: {
-      theme: existingLinkedIn?.meta?.theme ?? "jake-ats",
+      theme: existingSeed?.meta?.theme ?? "classic-academic",
       targetPageCount: 1,
+      showEmptySections: existingSeed?.meta?.showEmptySections ?? true,
       lastSyncedAt: new Date().toISOString(),
-      lockedFieldIds: [],
+      lockedFieldIds: existingSeed?.meta?.lockedFieldIds ?? [],
     },
     basics: {
       name: liBasics?.name || digest.name || digest.username,
-      label: liBasics?.label || (digest.bio ? digest.bio.slice(0, 64) : "Software Engineer"),
+      label: liBasics?.label || (digest.bio ? cleanArtifactText(digest.bio).slice(0, 64) : "Software Engineer"),
       email: liBasics?.email || digest.email || `${digest.username}@users.noreply.github.com`,
       phone: liBasics?.phone || "",
       location: liBasics?.location || digest.location || "",
       url: liBasics?.url || digest.blog || "",
       github: digest.username,
       linkedin: liBasics?.linkedin || "",
-      summary: liBasics?.summary || "",
+      summary: synthesizedSummary,
     },
-    work: existingLinkedIn?.work ?? [],
+    work: existingSeed?.work ?? [],
     projects,
-    education: existingLinkedIn?.education ?? [],
-    skills:
-      existingLinkedIn?.skills && existingLinkedIn.skills.length > 0
-        ? existingLinkedIn.skills
-        : buildTechCategoriesFromDigest(digest),
-    achievements: existingLinkedIn?.achievements ?? [],
+    education: existingSeed?.education ?? [],
+    leadership,
+    skills: skillCategories,
+    achievements: existingSeed?.achievements ?? [],
   });
 }
 
@@ -279,14 +489,26 @@ export async function synthesizeResumeFromSources({
     const generated = await generateStructuredObject({
       model,
       schema: ResumeSchema,
+      coerce: coerceResumeLikePayload,
       system: RESUME_WRITER_SYSTEM,
-      prompt: `Generate a complete 1-page ATS resume JSON from these sources.
-Keep top 3-4 highest-signal projects (with 2 sharp bullets each), merge any provided LinkedIn work/education cleanly, and preserve existing basics if present.
+      prompt: `Generate a complete 1-page ATS resume JSON from these sources using the exact keys:
+{
+  "meta": { "theme": "classic-academic", "targetPageCount": 1, "showEmptySections": true, "lastSyncedAt": "...", "lockedFieldIds": [] },
+  "basics": { "name": "", "label": "", "email": "", "phone": "", "location": "", "url": "", "github": "", "linkedin": "", "summary": "" },
+  "education": [{ "id": "edu-1", "institution": "", "area": "", "studyType": "", "startDate": "", "endDate": "", "gpa": "" }],
+  "work": [{ "id": "work-1", "company": "", "position": "", "location": "", "startDate": "", "endDate": "", "highlights": [{ "id": "wh-1", "text": "", "source": "linkedin", "locked": false }] }],
+  "projects": [{ "id": "proj-1", "name": "", "subtitle": "", "url": "", "techStack": ["Next.js", "TypeScript"], "highlights": [{ "id": "ph-1", "text": "", "source": "github", "locked": false }], "visible": true }],
+  "leadership": [{ "id": "lead-1", "role": "", "organization": "", "startDate": "", "endDate": "", "description": "" }],
+  "skills": [{ "id": "skill-1", "category": "Programming Languages", "keywords": [] }],
+  "achievements": [{ "id": "ach-1", "title": "", "issuer": "", "date": "", "description": "" }]
+}
+
+Keep top 3-4 highest-signal projects (clean 3-6 word subtitle, normalized stack names, 2-3 cohesive XYZ bullets, NO raw commit strings). Always write a strong 2-3 sentence basics.summary, preserve any linkedinSeed work/education/leadership/achievements, and map GitHub organizations into leadership when relevant.
 
 GITHUB DIGEST:
 ${JSON.stringify(githubDigest, null, 2)}
 
-OPTIONAL LINKEDIN SEED:
+OPTIONAL LINKEDIN / RESUME SEED:
 ${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
     });
 
@@ -294,14 +516,43 @@ ${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
       ...generated,
       meta: {
         ...generated.meta,
-        theme: linkedinSeed?.meta?.theme ?? generated.meta.theme ?? "jake-ats",
+        theme: linkedinSeed?.meta?.theme ?? "classic-academic",
         targetPageCount: 1,
+        showEmptySections: linkedinSeed?.meta?.showEmptySections ?? true,
         lastSyncedAt: new Date().toISOString(),
+        lockedFieldIds: linkedinSeed?.meta?.lockedFieldIds ?? generated.meta.lockedFieldIds ?? [],
       },
       basics: {
         ...generated.basics,
-        github: generated.basics.github || githubDigest.username,
+        name: linkedinSeed?.basics?.name || generated.basics.name || githubDigest.name || githubDigest.username,
+        email:
+          linkedinSeed?.basics?.email ||
+          generated.basics.email ||
+          githubDigest.email ||
+          `${githubDigest.username}@users.noreply.github.com`,
+        phone: linkedinSeed?.basics?.phone || generated.basics.phone || "",
+        linkedin:
+          linkedinSeed?.basics?.linkedin ||
+          (linkedinSeed ? generated.basics.linkedin : "") ||
+          "",
+        github:
+          (generated.basics.github || githubDigest.username)
+            .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
+            .replace(/^@/, "")
+            .replace(/\/+$/, "") || githubDigest.username,
       },
+      work:
+        generated.work.length > 0 ? generated.work : (linkedinSeed?.work ?? []),
+      education:
+        generated.education.length > 0 ? generated.education : (linkedinSeed?.education ?? []),
+      leadership:
+        generated.leadership.length > 0
+          ? generated.leadership
+          : (linkedinSeed?.leadership ?? []),
+      achievements:
+        generated.achievements.length > 0
+          ? generated.achievements
+          : (linkedinSeed?.achievements ?? []),
     });
 
     return {
@@ -553,7 +804,9 @@ Condense the lowest-signal UNLOCKED bullets by ~20% so the resume fits on 1 page
 const LinkedInParsedSchema = z.object({
   basics: ResumeSchema.shape.basics,
   work: ResumeSchema.shape.work,
+  projects: ResumeSchema.shape.projects.default([]),
   education: ResumeSchema.shape.education,
+  leadership: ResumeSchema.shape.leadership.default([]),
   skills: ResumeSchema.shape.skills,
   achievements: ResumeSchema.shape.achievements,
 });
@@ -568,8 +821,9 @@ export async function parseLinkedInPdfTextWithAi({
   return generateStructuredObject({
     model,
     schema: LinkedInParsedSchema,
-    system: `Extract structured LinkedIn profile data (basics, work, education, skills, achievements) from raw LinkedIn PDF text.
-Set highlight source to "linkedin" and locked to false. Never invent roles or dates.`,
-    prompt: `RAW LINKEDIN PDF TEXT:\n${rawText.slice(0, 14000)}`,
+    coerce: coerceResumeLikePayload,
+    system: `Extract structured profile data (basics, work, projects, education, leadership, skills, achievements/certifications) from raw LinkedIn Save-to-PDF OR existing Resume PDF text.
+Set highlight source to "linkedin" and locked to false. Put Leadership & Activities / Volunteering / Clubs into leadership, and Certifications / Honors into achievements. Never invent roles or dates.`,
+    prompt: `RAW PROFILE / RESUME PDF TEXT:\n${rawText.slice(0, 14000)}`,
   });
 }

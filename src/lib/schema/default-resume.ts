@@ -2,8 +2,9 @@ import type { Resume } from "./resume";
 
 export const DEFAULT_RESUME: Resume = {
   meta: {
-    theme: "jake-ats",
+    theme: "classic-academic",
     targetPageCount: 1,
+    showEmptySections: true,
     lastSyncedAt: new Date().toISOString(),
     lockedFieldIds: [],
   },
@@ -16,7 +17,8 @@ export const DEFAULT_RESUME: Resume = {
     url: "https://analytical.dev",
     github: "ada-lovelace",
     linkedin: "ada-lovelace",
-    summary: "",
+    summary:
+      "Systems and full-stack software engineer with production experience building distributed build infrastructure, high-throughput data pipelines, and developer tooling in TypeScript, Rust, and PostgreSQL.",
   },
   education: [
     {
@@ -74,6 +76,7 @@ export const DEFAULT_RESUME: Resume = {
     {
       id: "proj-1",
       name: "CommitCV",
+      subtitle: "Automated CI/CD Resume Compiler & GitHub Sync Engine",
       repoFullName: "ada-lovelace/commitcv",
       url: "https://github.com/Shade555/Resume-maintainer",
       techStack: ["TypeScript", "Next.js", "Typst WASM", "Zod", "GitHub Actions"],
@@ -97,6 +100,7 @@ export const DEFAULT_RESUME: Resume = {
     {
       id: "proj-2",
       name: "EdgeKV",
+      subtitle: "Raft-Backed Embedded Key-Value Engine",
       repoFullName: "ada-lovelace/edgekv",
       url: "https://github.com/ada-lovelace/edgekv",
       techStack: ["Rust", "WebAssembly", "Raft", "Docker"],
@@ -112,20 +116,40 @@ export const DEFAULT_RESUME: Resume = {
       ],
     },
   ],
+  leadership: [
+    {
+      id: "lead-1",
+      role: "Open Source Maintainer",
+      organization: "Typst & Compiler Tooling Collective",
+      startDate: "Jan 2024",
+      endDate: "Present",
+      description:
+        "Maintain automated WASM build recipes, triage community pull requests, and mentor new systems contributors.",
+    },
+    {
+      id: "lead-2",
+      role: "Technical Lead",
+      organization: "UC Berkeley Systems & Security Club",
+      startDate: "Sep 2020",
+      endDate: "May 2022",
+      description:
+        "Organized weekly distributed systems paper reading groups and hands-on Rust/Linux workshops for 120+ members.",
+    },
+  ],
   skills: [
     {
       id: "skill-1",
-      category: "Languages",
+      category: "Programming Languages",
       keywords: ["TypeScript", "Rust", "Go", "Python", "SQL"],
     },
     {
       id: "skill-2",
-      category: "Frameworks & Web",
+      category: "Frameworks & Libraries",
       keywords: ["Next.js", "React", "Node.js", "Typst", "Tailwind CSS"],
     },
     {
       id: "skill-3",
-      category: "Databases & Infra",
+      category: "Databases & Infrastructure",
       keywords: ["PostgreSQL", "Redis", "Docker", "Kubernetes", "GitHub Actions", "Kafka"],
     },
   ],
@@ -136,6 +160,12 @@ export const DEFAULT_RESUME: Resume = {
       issuer: "MIT",
       date: "2021",
       description: "Built a live eBPF syscall visualizer for container debugging.",
+    },
+    {
+      id: "ach-2",
+      title: "CNCF Certified Kubernetes Application Developer (CKAD)",
+      issuer: "Cloud Native Computing Foundation",
+      date: "2023",
     },
   ],
 };

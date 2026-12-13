@@ -36,6 +36,7 @@ interface TypstPreviewDeckProps {
 }
 
 const THEMES: Array<{ id: ResumeTheme; label: string }> = [
+  { id: "classic-academic", label: "Academic" },
   { id: "jake-ats", label: "Jake ATS" },
   { id: "minimal-mono", label: "Minimal Mono" },
   { id: "compact-tech", label: "Compact Tech" },
@@ -272,30 +273,54 @@ export function TypstPreviewDeck({
         {/* Second Toolbar Row: Template Selector + Export Keys */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!compactHeader && onChangeResume ? (
-            <div className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5">
-              {THEMES.map((t) => {
-                const active = resume.meta.theme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      playTactileClick("toggle");
-                      onChangeResume({
-                        ...resume,
-                        meta: { ...resume.meta, theme: t.id, layoutOverrides: undefined },
-                      });
-                    }}
-                    className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-all ${
-                      active
-                        ? "bg-zinc-700/80 text-amber-300 shadow-sm"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5">
+                {THEMES.map((t) => {
+                  const active = resume.meta.theme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        playTactileClick("toggle");
+                        onChangeResume({
+                          ...resume,
+                          meta: { ...resume.meta, theme: t.id, layoutOverrides: undefined },
+                        });
+                      }}
+                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-all ${
+                        active
+                          ? "bg-zinc-700/80 text-amber-300 shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileClick("toggle");
+                  onChangeResume({
+                    ...resume,
+                    meta: {
+                      ...resume.meta,
+                      showEmptySections: !(resume.meta.showEmptySections ?? true),
+                    },
+                  });
+                }}
+                title="Always show all 7 core resume sections (Summary, Education, Experience, Projects, Leadership, Skills, Certifications)"
+                className={`rounded-lg border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all ${
+                  (resume.meta.showEmptySections ?? true)
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                    : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {(resume.meta.showEmptySections ?? true) ? "7-Section Blueprint: ON" : "Hide Empty Sections"}
+              </button>
             </div>
           ) : (
             <div className="font-mono text-[11px] text-zinc-400">

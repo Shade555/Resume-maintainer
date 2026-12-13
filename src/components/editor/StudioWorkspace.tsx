@@ -24,7 +24,15 @@ import type { Resume, ResumePatch, ResumePatchItem } from "@/lib/schema/resume";
 import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
-type EditorTab = "basics" | "work" | "projects" | "education" | "skills" | "json";
+type EditorTab =
+  | "basics"
+  | "work"
+  | "projects"
+  | "education"
+  | "leadership"
+  | "skills"
+  | "certs"
+  | "json";
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -331,14 +339,16 @@ export function StudioWorkspace() {
 
           <div className="skeuo-panel rounded-2xl overflow-hidden">
             {/* Section Selector Keys */}
-            <div className="skeuo-well m-3 rounded-xl p-1 grid grid-cols-3 sm:grid-cols-6 gap-1">
+            <div className="skeuo-well m-3 rounded-xl p-1 grid grid-cols-4 sm:grid-cols-8 gap-1">
               {(
                 [
                   ["basics", "Basics"],
                   ["work", "Work"],
                   ["projects", "Projects"],
                   ["education", "Edu"],
+                  ["leadership", "Lead"],
                   ["skills", "Skills"],
+                  ["certs", "Certs"],
                   ["json", "JSON"],
                 ] as Array<[EditorTab, string]>
               ).map(([id, label]) => (
@@ -659,6 +669,17 @@ export function StudioWorkspace() {
                       </div>
 
                       <input
+                        value={proj.subtitle ?? ""}
+                        onChange={(e) => {
+                          const projects = [...resume.projects];
+                          projects[pIdx] = { ...proj, subtitle: e.target.value };
+                          updateResume({ ...resume, projects });
+                        }}
+                        className="skeuo-input w-full rounded-lg px-2.5 py-1 text-[11px] text-zinc-200"
+                        placeholder="Concise subtitle (e.g. AI-Powered Mock Interview Platform)"
+                      />
+
+                      <input
                         value={proj.techStack.join(", ")}
                         onChange={(e) => {
                           const projects = [...resume.projects];
@@ -811,6 +832,193 @@ export function StudioWorkspace() {
                             updateResume({ ...resume, education });
                           }}
                           placeholder="End"
+                          className="skeuo-input rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                        <input
+                          value={edu.gpa ?? ""}
+                          onChange={(e) => {
+                            const education = [...resume.education];
+                            education[idx] = { ...edu, gpa: e.target.value };
+                            updateResume({ ...resume, education });
+                          }}
+                          placeholder="GPA / CGPA (e.g. 8.85)"
+                          className="skeuo-input col-span-2 rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* LEADERSHIP & ACTIVITIES */}
+              {activeTab === "leadership" && (
+                <div className="space-y-3">
+                  <TactileButton
+                    size="sm"
+                    onClick={() =>
+                      updateResume({
+                        ...resume,
+                        leadership: [
+                          ...(resume.leadership ?? []),
+                          {
+                            id: `lead-${Date.now()}`,
+                            role: "Technical Lead",
+                            organization: "Developer Community / Organization",
+                            startDate: "2025",
+                            endDate: "Present",
+                            description: "Led technical initiatives, architecture reviews, and member workshops.",
+                          },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Leadership Role</span>
+                  </TactileButton>
+
+                  {(resume.leadership ?? []).map((item, idx) => (
+                    <div key={item.id} className="skeuo-well rounded-xl p-3 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={item.role}
+                          onChange={(e) => {
+                            const leadership = [...(resume.leadership ?? [])];
+                            leadership[idx] = { ...item, role: e.target.value };
+                            updateResume({ ...resume, leadership });
+                          }}
+                          placeholder="Role (e.g. Technical Head)"
+                          className="skeuo-input flex-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateResume({
+                              ...resume,
+                              leadership: (resume.leadership ?? []).filter((l) => l.id !== item.id),
+                            })
+                          }
+                          className="text-zinc-500 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          value={item.organization}
+                          onChange={(e) => {
+                            const leadership = [...(resume.leadership ?? [])];
+                            leadership[idx] = { ...item, organization: e.target.value };
+                            updateResume({ ...resume, leadership });
+                          }}
+                          placeholder="Organization"
+                          className="skeuo-input col-span-1 rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                        <input
+                          value={item.startDate}
+                          onChange={(e) => {
+                            const leadership = [...(resume.leadership ?? [])];
+                            leadership[idx] = { ...item, startDate: e.target.value };
+                            updateResume({ ...resume, leadership });
+                          }}
+                          placeholder="Start"
+                          className="skeuo-input rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                        <input
+                          value={item.endDate}
+                          onChange={(e) => {
+                            const leadership = [...(resume.leadership ?? [])];
+                            leadership[idx] = { ...item, endDate: e.target.value };
+                            updateResume({ ...resume, leadership });
+                          }}
+                          placeholder="End"
+                          className="skeuo-input rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={item.description}
+                        onChange={(e) => {
+                          const leadership = [...(resume.leadership ?? [])];
+                          leadership[idx] = { ...item, description: e.target.value };
+                          updateResume({ ...resume, leadership });
+                        }}
+                        placeholder="Impact & activities description"
+                        className="skeuo-input w-full rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* CERTIFICATIONS & ACHIEVEMENTS */}
+              {activeTab === "certs" && (
+                <div className="space-y-3">
+                  <TactileButton
+                    size="sm"
+                    onClick={() =>
+                      updateResume({
+                        ...resume,
+                        achievements: [
+                          ...resume.achievements,
+                          {
+                            id: `ach-${Date.now()}`,
+                            title: "Certification / Honor Title",
+                            issuer: "Issuing Organization",
+                            date: "2026",
+                          },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Certification</span>
+                  </TactileButton>
+
+                  {resume.achievements.map((cert, idx) => (
+                    <div key={cert.id} className="skeuo-well rounded-xl p-3 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={cert.title}
+                          onChange={(e) => {
+                            const achievements = [...resume.achievements];
+                            achievements[idx] = { ...cert, title: e.target.value };
+                            updateResume({ ...resume, achievements });
+                          }}
+                          placeholder="Certification or Award"
+                          className="skeuo-input flex-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateResume({
+                              ...resume,
+                              achievements: resume.achievements.filter((a) => a.id !== cert.id),
+                            })
+                          }
+                          className="text-zinc-500 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          value={cert.issuer ?? ""}
+                          onChange={(e) => {
+                            const achievements = [...resume.achievements];
+                            achievements[idx] = { ...cert, issuer: e.target.value };
+                            updateResume({ ...resume, achievements });
+                          }}
+                          placeholder="Issuer (optional)"
+                          className="skeuo-input rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                        />
+                        <input
+                          value={cert.date ?? ""}
+                          onChange={(e) => {
+                            const achievements = [...resume.achievements];
+                            achievements[idx] = { ...cert, date: e.target.value };
+                            updateResume({ ...resume, achievements });
+                          }}
+                          placeholder="Year / Date"
                           className="skeuo-input rounded-lg px-2 py-1 text-[11px] text-zinc-200"
                         />
                       </div>

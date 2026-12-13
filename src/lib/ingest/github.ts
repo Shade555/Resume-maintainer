@@ -240,12 +240,16 @@ export async function mineGitHubProfile(
 
   const user = (await userRes.json()) as GitHubApiUser;
 
-  const [reposRaw, pinnedNames] = await Promise.all([
+  const [reposRaw, pinnedNames, orgsRaw] = await Promise.all([
     fetchJson<GitHubApiRepo[]>(
       `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=40&sort=pushed&type=owner`,
       headers
     ),
     fetchPinnedRepoNames(username, options?.token),
+    fetchJson<Array<{ login: string; description: string | null }>>(
+      `https://api.github.com/users/${encodeURIComponent(username)}/orgs?per_page=8`,
+      headers
+    ),
   ]);
 
   const nonForks = (reposRaw ?? []).filter((r) => !r.fork && !r.archived);
@@ -339,6 +343,10 @@ export async function mineGitHubProfile(
     followers: user.followers,
     publicRepos: user.public_repos,
     fetchedAt: new Date().toISOString(),
+    organizations: (orgsRaw ?? []).map((o) => ({
+      login: o.login,
+      description: o.description,
+    })),
     repos: repoDigests,
   };
 }

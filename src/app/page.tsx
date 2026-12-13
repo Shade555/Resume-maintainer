@@ -16,9 +16,11 @@ import {
 } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
+import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
+import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import type { GitHubDigest, Resume } from "@/lib/schema/resume";
-import { buildAIHeaders, saveDraftResume } from "@/lib/ui/client-store";
+import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 const PRESET_DEVS = [
@@ -37,6 +39,7 @@ export default function HomePage() {
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resume, setResume] = useState<Resume>(DEFAULT_RESUME);
+  const [importedSeed, setImportedSeed] = useState<Partial<Resume> | null>(null);
   const [digest, setDigest] = useState<GitHubDigest | null>(null);
   const [providerUsed, setProviderUsed] = useState<string | null>(null);
 
@@ -46,7 +49,7 @@ export default function HomePage() {
     setUsernameInput(clean);
     setErrorMsg(null);
     setStage("mining");
-    setStatusMessage(`Mining pinned repos, manifests & PRs for @${clean}...`);
+    setStatusMessage(`Mining pinned repos, orgs, manifests & PRs for @${clean}...`);
 
     try {
       const ingestRes = await fetch("/api/ingest/github", {
@@ -62,8 +65,26 @@ export default function HomePage() {
       setDigest(ingestJson.digest);
       setStage("synthesizing");
       setStatusMessage(
-        `Synthesizing ATS bullets from ${ingestJson.digest.repos.length} repositories...`
+        `Synthesizing 7-section ATS resume from ${ingestJson.digest.repos.length} repositories...`
       );
+
+      // Preserve any LinkedIn/Resume seed imported on homepage or customized in Studio
+      const storedDraft = loadDraftResume();
+      const hasCustomDraft =
+        storedDraft.basics.name !== DEFAULT_RESUME.basics.name &&
+        storedDraft.basics.email !== DEFAULT_RESUME.basics.email;
+      const seedPayload: Partial<Resume> | undefined =
+        importedSeed ??
+        (hasCustomDraft
+          ? {
+              meta: storedDraft.meta,
+              basics: storedDraft.basics,
+              work: storedDraft.work,
+              education: storedDraft.education,
+              leadership: storedDraft.leadership,
+              achievements: storedDraft.achievements,
+            }
+          : undefined);
 
       const synthRes = await fetch("/api/ai/synthesize", {
         method: "POST",
@@ -71,11 +92,14 @@ export default function HomePage() {
           "Content-Type": "application/json",
           ...buildAIHeaders(),
         },
-        body: JSON.stringify({ digest: ingestJson.digest }),
+        body: JSON.stringify({
+          digest: ingestJson.digest,
+          ...(seedPayload ? { linkedinSeed: seedPayload } : {}),
+        }),
       });
       const synthJson = (await synthRes.json()) as {
         resume?: Resume;
-        meta?: { providerLabel: string; usedFallback: boolean };
+        meta?: { providerLabel: string; usedFallback: boolean; fallbackReason?: string };
         error?: string;
       };
       if (!synthRes.ok || !synthJson.resume) {
@@ -83,10 +107,14 @@ export default function HomePage() {
       }
 
       setStage("compiling");
-      setStatusMessage("Compiling Typst WASM into 1-page ATS PDF...");
+      setStatusMessage("Compiling Typst WASM into structured ATS PDF...");
       setResume(synthJson.resume);
       saveDraftResume(synthJson.resume);
-      setProviderUsed(synthJson.meta?.providerLabel ?? "Hosted Engine");
+      setProviderUsed(
+        synthJson.meta?.usedFallback
+          ? `${synthJson.meta.providerLabel} (Deterministic fallback)`
+          : (synthJson.meta?.providerLabel ?? "Hosted Engine")
+      );
       setStage("done");
       setStatusMessage(
         `Synced ${ingestJson.digest.repos.length} repos for @${ingestJson.digest.username}.`
@@ -181,6 +209,18 @@ export default function HomePage() {
                 <span className="font-mono">@{dev.label}</span>
               </TactileButton>
             ))}
+          </div>
+
+          {/* Optional LinkedIn / Existing Resume PDF Seed */}
+          <div className="mx-auto max-w-2xl text-left">
+            <LinkedInDropzone
+              onSeedImported={(seed) => {
+                setImportedSeed(seed);
+                const merged = mergeLinkedInSeedIntoResume(resume, seed);
+                setResume(merged);
+                saveDraftResume(merged);
+              }}
+            />
           </div>
 
           {/* Pipeline Telemetry Strip */}

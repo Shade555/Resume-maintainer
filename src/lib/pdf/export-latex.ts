@@ -122,12 +122,32 @@ ${visibleProjects
       .filter((h) => h.text.trim().length > 0)
       .map((h) => `          \\resumeItem{${escapeLatex(h.text)}}`)
       .join("\n");
+    const projTitle = proj.subtitle
+      ? `${proj.name}, ${proj.subtitle}`
+      : proj.name;
     return `      \\resumeProjectHeading
-          {\\textbf{${escapeLatex(proj.name)}}${stack}}{${rightMeta}}
+          {\\textbf{${escapeLatex(projTitle)}}${stack}}{${rightMeta}}
 ${bullets ? `          \\resumeItemListStart\n${bullets}\n          \\resumeItemListEnd` : ""}`;
   })
   .join("\n")}
     \\resumeSubHeadingListEnd
+`;
+
+  const leadershipTex =
+    !resume.leadership || resume.leadership.length === 0
+      ? ""
+      : `
+\\section{Leadership \\& Activities}
+  \\resumeItemListStart
+${resume.leadership
+  .map((item) => {
+    const org = item.organization ? `, ${item.organization}` : "";
+    const dates = item.startDate ? ` (${item.startDate} -- ${item.endDate || "Present"})` : "";
+    const desc = item.description ? ` -- ${escapeLatex(item.description)}` : "";
+    return `    \\resumeItem{\\textbf{${escapeLatex(item.role)}${escapeLatex(org)}}${escapeLatex(dates)}${desc}}`;
+  })
+  .join("\n")}
+  \\resumeItemListEnd
 `;
 
   const skillsTex =
@@ -244,6 +264,7 @@ ${b.summary ? `\n\\vspace{2pt}\\small{${escapeLatex(b.summary)}}\n` : ""}
 ${educationTex}
 ${workTex}
 ${projectsTex}
+${leadershipTex}
 ${skillsTex}
 ${achievementsTex}
 \\end{document}

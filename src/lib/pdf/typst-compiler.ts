@@ -10,6 +10,13 @@ export interface TypstCompileResult {
 }
 
 const DEFAULT_OVERRIDES: Record<ResumeTheme, Required<LayoutOverrides>> = {
+  "classic-academic": {
+    fontSize: 9.2,
+    marginV: 0.36,
+    marginH: 0.46,
+    sectionGap: 4.5,
+    itemGap: 2.4,
+  },
   "jake-ats": {
     fontSize: 10.2,
     marginV: 0.42,
@@ -107,7 +114,7 @@ export async function compileResumeToPdf(
 
   try {
     const start = performance.now();
-    const theme = resume.meta.theme ?? "jake-ats";
+    const theme = resume.meta.theme ?? "classic-academic";
     const [compiler, templateSource] = await Promise.all([
       getCompiler(),
       fetchTypstTemplate(theme),

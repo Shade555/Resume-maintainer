@@ -11,7 +11,12 @@ export const HighlightSchema = z.object({
 });
 export type Highlight = z.infer<typeof HighlightSchema>;
 
-export const ResumeThemeSchema = z.enum(["jake-ats", "minimal-mono", "compact-tech"]);
+export const ResumeThemeSchema = z.enum([
+  "classic-academic",
+  "jake-ats",
+  "minimal-mono",
+  "compact-tech",
+]);
 export type ResumeTheme = z.infer<typeof ResumeThemeSchema>;
 
 export const LayoutOverridesSchema = z.object({
@@ -24,8 +29,9 @@ export const LayoutOverridesSchema = z.object({
 export type LayoutOverrides = z.infer<typeof LayoutOverridesSchema>;
 
 export const ResumeMetaSchema = z.object({
-  theme: ResumeThemeSchema.default("jake-ats"),
+  theme: ResumeThemeSchema.default("classic-academic"),
   targetPageCount: z.number().int().min(1).max(2).default(1),
+  showEmptySections: z.boolean().default(true),
   lastSyncedAt: z.string().default(() => new Date().toISOString()),
   lockedFieldIds: z.array(z.string()).default([]),
   layoutOverrides: LayoutOverridesSchema.optional(),
@@ -63,6 +69,7 @@ export const ProjectMetricsSchema = z.object({
 export const ProjectEntrySchema = z.object({
   id: z.string(),
   name: z.string(),
+  subtitle: z.string().optional(),
   repoFullName: z.string().optional(),
   url: z.string().default(""),
   startDate: z.string().optional(),
@@ -102,10 +109,21 @@ export const AchievementEntrySchema = z.object({
 });
 export type AchievementEntry = z.infer<typeof AchievementEntrySchema>;
 
+export const LeadershipEntrySchema = z.object({
+  id: z.string(),
+  role: z.string(),
+  organization: z.string(),
+  startDate: z.string().default(""),
+  endDate: z.string().default("Present"),
+  description: z.string().default(""),
+});
+export type LeadershipEntry = z.infer<typeof LeadershipEntrySchema>;
+
 export const ResumeSchema = z.object({
   meta: ResumeMetaSchema.default({
-    theme: "jake-ats",
+    theme: "classic-academic",
     targetPageCount: 1,
+    showEmptySections: true,
     lastSyncedAt: new Date().toISOString(),
     lockedFieldIds: [],
   }),
@@ -113,6 +131,7 @@ export const ResumeSchema = z.object({
   work: z.array(WorkEntrySchema).default([]),
   projects: z.array(ProjectEntrySchema).default([]),
   education: z.array(EducationEntrySchema).default([]),
+  leadership: z.array(LeadershipEntrySchema).default([]),
   skills: z.array(SkillCategorySchema).default([]),
   achievements: z.array(AchievementEntrySchema).default([]),
 });
@@ -164,6 +183,12 @@ export const GitHubRepoDigestSchema = z.object({
 });
 export type GitHubRepoDigest = z.infer<typeof GitHubRepoDigestSchema>;
 
+export const GitHubOrgDigestSchema = z.object({
+  login: z.string(),
+  description: z.string().nullable().optional(),
+});
+export type GitHubOrgDigest = z.infer<typeof GitHubOrgDigestSchema>;
+
 export const GitHubDigestSchema = z.object({
   username: z.string(),
   name: z.string().nullable(),
@@ -176,6 +201,7 @@ export const GitHubDigestSchema = z.object({
   followers: z.number(),
   publicRepos: z.number(),
   fetchedAt: z.string(),
+  organizations: z.array(GitHubOrgDigestSchema).default([]),
   repos: z.array(GitHubRepoDigestSchema),
 });
 export type GitHubDigest = z.infer<typeof GitHubDigestSchema>;

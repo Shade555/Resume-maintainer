@@ -7,6 +7,7 @@
 #let margin_h = float(sys.inputs.at("marginH", default: "0.48"))
 #let section_gap = float(sys.inputs.at("sectionGap", default: "6"))
 #let item_gap = float(sys.inputs.at("itemGap", default: "3.5"))
+#let show_empty = data.at("meta", default: (:)).at("showEmptySections", default: true)
 
 #set page(
   paper: "us-letter",
@@ -65,15 +66,23 @@
   #text(size: (font_size - 0.8) * 1pt)[#contact_parts.join("  |  ")]
 ]
 
-#if basics.at("summary", default: "") != "" {
-  v(2pt)
-  text(size: (font_size - 0.4) * 1pt)[#basics.at("summary")]
+#if basics.at("summary", default: "") != "" or show_empty {
+  section_heading("Professional Summary")
+  if basics.at("summary", default: "") != "" {
+    text(size: (font_size - 0.3) * 1pt)[#basics.at("summary")]
+  } else {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Add a 2-3 sentence summary in Studio or re-run AI synthesis.]
+  }
 }
 
 // --- EDUCATION ---
 #let education = data.at("education", default: ())
-#if education.len() > 0 {
+#if education.len() > 0 or show_empty {
   section_heading("Education")
+  if education.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Import LinkedIn PDF/ZIP or existing Resume PDF in Studio to populate Education.]
+    v(item_gap * 1pt)
+  } else {
   for edu in education {
     grid(
       columns: (1fr, auto),
@@ -97,12 +106,17 @@
     }
     v(item_gap * 1pt)
   }
+  }
 }
 
 // --- EXPERIENCE ---
 #let work = data.at("work", default: ())
-#if work.len() > 0 {
+#if work.len() > 0 or show_empty {
   section_heading("Experience")
+  if work.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Import LinkedIn PDF/ZIP or add Experience in Studio -> Work.]
+    v(item_gap * 1pt)
+  } else {
   for job in work {
     grid(
       columns: (1fr, auto),
@@ -128,16 +142,23 @@
     }
     v(item_gap * 1pt)
   }
+  }
 }
 
 // --- PROJECTS ---
 #let projects = data.at("projects", default: ()).filter(p => p.at("visible", default: true))
-#if projects.len() > 0 {
+#if projects.len() > 0 or show_empty {
   section_heading("Projects")
+  if projects.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Sync a GitHub profile or add projects in Studio -> Projects.]
+    v(item_gap * 1pt)
+  } else {
   for proj in projects {
+    let sub = proj.at("subtitle", default: "")
+    let title_str = if sub != none and sub != "" { proj.at("name", default: "") + ", " + sub } else { proj.at("name", default: "") }
     let stack = proj.at("techStack", default: ())
     let stack_str = if stack.len() > 0 { " | " + stack.join(", ") } else { "" }
-    let title_block = [*#proj.at("name", default: "")*#text(size: (font_size - 0.6) * 1pt)[_#stack_str _]]
+    let title_block = [*#title_str*#text(size: (font_size - 0.6) * 1pt)[_#stack_str _]]
     let right_parts = ()
     let metrics = proj.at("metrics", default: (:))
     if metrics != none and metrics.at("stars", default: 0) != none and metrics.at("stars", default: 0) > 0 {
@@ -163,32 +184,70 @@
     }
     v(item_gap * 1pt)
   }
+  }
+}
+
+// --- LEADERSHIP & ACTIVITIES ---
+#let leadership = data.at("leadership", default: ())
+#if leadership.len() > 0 or show_empty {
+  section_heading("Leadership & Activities")
+  if leadership.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Add organization leadership, mentoring, or OSS maintainership in Studio -> Lead.]
+    v(item_gap * 1pt)
+  } else {
+    set list(indent: 8pt, body-indent: 5pt, spacing: 2.5pt)
+    for item in leadership {
+      let heading = [*#item.at("role", default: "")*#if item.at("organization", default: "") != "" { ", " + item.at("organization") }]
+      let date_span = if item.at("startDate", default: "") != "" {
+        item.at("startDate") + " -- " + item.at("endDate", default: "Present")
+      } else {
+        item.at("endDate", default: "")
+      }
+      let desc = item.at("description", default: "")
+      [
+        - #grid(columns: (1fr, auto), gutter: 8pt, heading, [_#date_span _])
+          #if desc != "" {
+            v(-4pt)
+            text(size: (font_size - 0.4) * 1pt)[#desc]
+          }
+      ]
+    }
+    v(1pt)
+  }
 }
 
 // --- TECHNICAL SKILLS ---
 #let skills = data.at("skills", default: ())
-#if skills.len() > 0 {
+#if skills.len() > 0 or show_empty {
   section_heading("Technical Skills")
-  set par(leading: 0.48em)
-  for s in skills {
-    let kw = s.at("keywords", default: ())
-    if kw.len() > 0 {
-      [*#s.at("category", default: "Skills"):* #kw.join(", ") \ ]
+  if skills.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Add technical skills in Studio -> Skills.]
+  } else {
+    set par(leading: 0.48em)
+    for s in skills {
+      let kw = s.at("keywords", default: ())
+      if kw.len() > 0 {
+        [*#s.at("category", default: "Skills"):* #kw.join(", ") \ ]
+      }
     }
   }
 }
 
-// --- ACHIEVEMENTS ---
+// --- CERTIFICATIONS ---
 #let achievements = data.at("achievements", default: ())
-#if achievements.len() > 0 {
-  section_heading("Achievements & Certifications")
-  set list(indent: 8pt, body-indent: 5pt, spacing: 2.5pt)
-  for a in achievements {
-    let meta = ()
-    if a.at("issuer", default: "") != "" { meta.push(a.at("issuer")) }
-    if a.at("date", default: "") != "" { meta.push(a.at("date")) }
-    let suffix = if meta.len() > 0 { " (" + meta.join(", ") + ")" } else { "" }
-    let desc = if a.at("description", default: "") != "" { " — " + a.at("description") } else { "" }
-    [- *#a.at("title", default: "")*#suffix#desc]
+#if achievements.len() > 0 or show_empty {
+  section_heading("Certifications")
+  if achievements.len() == 0 {
+    text(size: (font_size - 0.8) * 1pt, fill: rgb("#555555"), style: "italic")[Add certifications & awards in Studio -> Certs.]
+  } else {
+    set list(indent: 8pt, body-indent: 5pt, spacing: 2.5pt)
+    for a in achievements {
+      let meta = ()
+      if a.at("issuer", default: "") != "" { meta.push(a.at("issuer")) }
+      if a.at("date", default: "") != "" { meta.push(a.at("date")) }
+      let suffix = if meta.len() > 0 { " (" + meta.join(", ") + ")" } else { "" }
+      let desc = if a.at("description", default: "") != "" { " — " + a.at("description") } else { "" }
+      [- *#a.at("title", default: "")*#suffix#desc]
+    }
   }
 }

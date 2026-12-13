@@ -32,19 +32,19 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
 
       const json = (await res.json()) as {
         seed?: Partial<Resume>;
-        stats?: { source: string; workCount: number; educationCount: number; skillCount: number };
+        stats?: { source: string; workCount: number; educationCount: number; skillCount: number; achievementCount?: number };
         error?: string;
       };
 
       if (!res.ok || !json.seed || !json.stats) {
-        throw new Error(json.error || "Failed to parse LinkedIn file");
+        throw new Error(json.error || "Failed to parse profile/resume file");
       }
 
       onSeedImported(json.seed, json.stats);
       playTactileClick("success");
       setStatus({
         ok: true,
-        message: `Imported ${json.stats.workCount} role(s), ${json.stats.educationCount} edu, ${json.stats.skillCount} skill(s) via ${json.stats.source}.`,
+        message: `Imported ${json.stats.workCount} role(s), ${json.stats.educationCount} edu, ${json.seed.leadership?.length ?? 0} leadership, ${json.stats.achievementCount ?? 0} cert(s) via ${json.stats.source}.`,
       });
     } catch (err) {
       setStatus({
@@ -89,10 +89,10 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
             <FileText className="h-3.5 w-3.5 text-amber-400" />
-            <span>Import LinkedIn (Save-to-PDF or Data Export .zip)</span>
+            <span>Import Existing Resume PDF, LinkedIn Save-to-PDF, or Export ZIP</span>
           </div>
           <p className="text-[11px] text-zinc-400">
-            Zero scraping: drop your LinkedIn profile PDF (More → Save to PDF) or official Archive ZIP.
+            Zero scraping: drop any existing Resume PDF or LinkedIn export to populate Education, Experience, Leadership &amp; Certifications automatically.
           </p>
         </div>
 

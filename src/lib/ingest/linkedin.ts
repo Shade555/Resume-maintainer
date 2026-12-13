@@ -162,18 +162,26 @@ export function heuristicParseLinkedInPdfText(rawText: string): Partial<Resume> 
     .filter(Boolean);
 
   const emailMatch = rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const phoneMatch = rawText.match(/(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}|\d{10})/);
   const linkedinMatch = rawText.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
   const githubMatch = rawText.match(/(?:https?:\/\/)?(?:www\.)?github\.com\/[a-zA-Z0-9_-]+/i);
 
-  const sectionHeaders = new Set([
-    "Contact",
-    "Top Skills",
-    "Languages",
-    "Certifications",
-    "Honors-Awards",
-    "Summary",
-    "Experience",
-    "Education",
+  const sectionHeaders = new Map<string, string>([
+    ["contact", "Contact"],
+    ["professional summary", "Summary"],
+    ["summary", "Summary"],
+    ["top skills", "Top Skills"],
+    ["technical skills", "Top Skills"],
+    ["skills", "Top Skills"],
+    ["languages", "Languages"],
+    ["certifications", "Certifications"],
+    ["honors-awards", "Certifications"],
+    ["achievements", "Certifications"],
+    ["experience", "Experience"],
+    ["education", "Education"],
+    ["leadership", "Leadership"],
+    ["leadership & activities", "Leadership"],
+    ["activities", "Leadership"],
   ]);
 
   const sections = new Map<string, string[]>();
@@ -181,8 +189,9 @@ export function heuristicParseLinkedInPdfText(rawText: string): Partial<Resume> 
   sections.set(currentSection, []);
 
   for (const line of lines) {
-    if (sectionHeaders.has(line)) {
-      currentSection = line;
+    const normalizedHeader = sectionHeaders.get(line.toLowerCase());
+    if (normalizedHeader) {
+      currentSection = normalizedHeader;
       if (!sections.has(currentSection)) sections.set(currentSection, []);
     } else {
       sections.get(currentSection)!.push(line);
@@ -193,6 +202,8 @@ export function heuristicParseLinkedInPdfText(rawText: string): Partial<Resume> 
   const expLines = sections.get("Experience") ?? [];
   const eduLines = sections.get("Education") ?? [];
   const skillLines = sections.get("Top Skills") ?? [];
+  const leadershipLines = sections.get("Leadership") ?? [];
+  const certLines = sections.get("Certifications") ?? [];
 
   // Parse simple date-anchored Experience blocks
   const work: WorkEntry[] = [];
@@ -254,22 +265,47 @@ export function heuristicParseLinkedInPdfText(rawText: string): Partial<Resume> 
         ]
       : [];
 
+  const leadership = leadershipLines
+    .filter((l) => l.length > 4)
+    .slice(0, 6)
+    .map((line, idx) => {
+      const cleaned = line.replace(/^[•\-*]\s*/, "");
+      const [rolePart, orgPart] = cleaned.split(",").map((s) => s.trim());
+      return {
+        id: `li-lead-${idx + 1}`,
+        role: rolePart || cleaned,
+        organization: orgPart || "",
+        startDate: "",
+        endDate: "",
+        description: "",
+      };
+    });
+
+  const achievements: AchievementEntry[] = certLines
+    .filter((l) => l.length > 4)
+    .slice(0, 8)
+    .map((title, idx) => ({
+      id: `li-cert-${idx + 1}`,
+      title: title.replace(/^[•\-*]\s*/, ""),
+    }));
+
   return {
     basics: {
       name: headerLines[0] || "",
       label: headerLines[1] || "",
       email: emailMatch?.[0] || "",
-      phone: "",
+      phone: phoneMatch?.[0] || "",
       location: headerLines[2] || "",
       url: "",
       github: githubMatch?.[0] || "",
       linkedin: linkedinMatch?.[0] || "",
-      summary: (sections.get("Summary") ?? []).join(" ").slice(0, 400) || undefined,
+      summary: (sections.get("Summary") ?? []).join(" ").slice(0, 450) || undefined,
     },
     work,
     education,
+    leadership,
     skills,
-    achievements: [],
+    achievements,
   };
 }
 
@@ -345,12 +381,20 @@ export function mergeLinkedInSeedIntoResume(current: Resume, seed: Partial<Resum
       name: b?.name || current.basics.name,
       label: b?.label || current.basics.label,
       email: b?.email || current.basics.email,
+      phone: b?.phone || current.basics.phone,
       location: b?.location || current.basics.location,
       linkedin: b?.linkedin || current.basics.linkedin,
+      github: b?.github || current.basics.github,
       summary: b?.summary ?? current.basics.summary,
     },
     work: mergedWork,
+    projects:
+      seed.projects && seed.projects.length > 0 && current.projects.length === 0
+        ? seed.projects
+        : current.projects,
     education: seed.education && seed.education.length > 0 ? seed.education : current.education,
+    leadership:
+      seed.leadership && seed.leadership.length > 0 ? seed.leadership : current.leadership,
     skills:
       seed.skills && seed.skills.length > 0
         ? mergeSkillCategories(current.skills, seed.skills)

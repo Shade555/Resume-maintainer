@@ -19,6 +19,10 @@ import {
   parseLinkedInExportZip,
 } from "../lib/ingest/linkedin";
 import { escapeLatex, exportResumeToLatex } from "../lib/pdf/export-latex";
+import {
+  buildNormalizedSkillCategories,
+  normalizeProjectStack,
+} from "../lib/ingest/normalize-skills";
 import { DEFAULT_RESUME } from "../lib/schema/default-resume";
 import { ResumeSchema } from "../lib/schema/resume";
 
@@ -49,6 +53,7 @@ describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
     expect(tex).toContain("\\documentclass[letterpaper,11pt]{article}");
     expect(tex).toContain("\\section{Experience}");
     expect(tex).toContain("\\section{Projects}");
+    expect(tex).toContain("\\section{Leadership \\& Activities}");
     expect(tex).toContain("Ada Lovelace");
   });
 });
@@ -163,6 +168,9 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
       followers: 100,
       publicRepos: 5,
       fetchedAt: new Date().toISOString(),
+      organizations: [
+        { login: "oss-collective", description: "Maintain developer tooling." },
+      ],
       repos: [
         {
           name: "turbo-compiler",
@@ -175,15 +183,37 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
           topics: ["wasm", "compiler"],
           updatedAt: new Date().toISOString(),
           pushedAt: new Date().toISOString(),
-          dependencies: ["tokio", "wasm-bindgen"],
+          dependencies: ["tokio", "wasm-bindgen", "clsx", "@dnd-kit/core"],
           recentMergedPrs: ["Add incremental caching"],
-          recentCommits: ["feat: parallelize codegen"],
+          recentCommits: ["Initial commit"],
         },
       ],
     };
 
     const synth = deterministicSynthesizeFromGitHub(digest);
     expect(synth.projects[0]?.name).toBe("turbo-compiler");
+    expect(synth.basics.summary).toBeTruthy();
+    expect(synth.leadership.length).toBeGreaterThanOrEqual(1);
+    expect(synth.meta.theme).toBe("classic-academic");
+    expect(synth.meta.showEmptySections).toBe(true);
+    expect(JSON.stringify(synth.projects)).not.toContain("Initial commit");
+
+    const cleanStack = normalizeProjectStack("TypeScript", [
+      "next",
+      "@supabase/supabase-js",
+      "groq-sdk",
+      "clsx",
+      "lucide-react",
+      "@dnd-kit/core",
+    ], []);
+    expect(cleanStack).toContain("Next.js");
+    expect(cleanStack).toContain("Supabase");
+    expect(cleanStack).toContain("Groq API");
+    expect(cleanStack).not.toContain("clsx");
+    expect(cleanStack).not.toContain("@dnd-kit/core");
+
+    const categories = buildNormalizedSkillCategories(digest);
+    expect(categories.some((c) => c.category === "Programming Languages")).toBe(true);
 
     const diff = await diffAndProposeUpdates({
       model: null,

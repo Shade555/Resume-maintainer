@@ -147,7 +147,7 @@ export function getLanguageModel(config: ResolvedAIRequestConfig): LanguageModel
         name: "groq",
         baseURL: "https://api.groq.com/openai/v1",
         apiKey,
-        supportsStructuredOutputs: true,
+        supportsStructuredOutputs: false,
       });
       return { model: groq(modelName), label: `Groq (${modelName})`, mode: config.mode };
     }

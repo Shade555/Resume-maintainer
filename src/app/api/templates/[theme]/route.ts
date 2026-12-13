@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
-const ALLOWED_THEMES = new Set(["jake-ats", "minimal-mono", "compact-tech"]);
+const ALLOWED_THEMES = new Set(["classic-academic", "jake-ats", "minimal-mono", "compact-tech"]);
 
 export async function GET(
   _req: Request,
