@@ -174,9 +174,9 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
         <button
           type="button"
           onClick={() => selectMode("hosted")}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all ${
+          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all duration-200 ${
             settings.mode === "hosted"
-              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)]"
+              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)] scale-[1.01]"
               : "text-zinc-400 hover:text-zinc-200 border border-transparent"
           }`}
         >
@@ -190,9 +190,9 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
         <button
           type="button"
           onClick={() => selectMode("byok")}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all ${
+          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all duration-200 ${
             settings.mode === "byok"
-              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)]"
+              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)] scale-[1.01]"
               : "text-zinc-400 hover:text-zinc-200 border border-transparent"
           }`}
         >
@@ -206,9 +206,9 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
         <button
           type="button"
           onClick={() => selectMode("local")}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all ${
+          className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all duration-200 ${
             settings.mode === "local"
-              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-emerald-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)]"
+              ? "bg-gradient-to-b from-[#343946] to-[#232731] text-emerald-300 border border-zinc-600/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.6)] scale-[1.01]"
               : "text-zinc-400 hover:text-zinc-200 border border-transparent"
           }`}
         >
@@ -222,7 +222,7 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
 
       {/* Mode 1: Hosted */}
       {settings.mode === "hosted" && (
-        <div className="skeuo-well rounded-xl p-4 space-y-2">
+        <div key="mode-hosted" className="tab-panel-enter skeuo-well rounded-xl p-4 space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
             <span className="led-jewel led-emerald" />
             Default App Model Active
@@ -236,7 +236,7 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
 
       {/* Mode 2: BYOK */}
       {settings.mode === "byok" && (
-        <div className="space-y-4">
+        <div key="mode-byok" className="tab-panel-enter space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-mono text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">
@@ -321,7 +321,7 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
 
       {/* Mode 3: Local / Self-Hosted */}
       {settings.mode === "local" && (
-        <div className="space-y-4">
+        <div key="mode-local" className="tab-panel-enter space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-mono text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">

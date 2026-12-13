@@ -74,12 +74,13 @@ export function ConsoleNavbar() {
                 key={item.href}
                 href={item.href}
                 onClick={() => playTactileClick("toggle")}
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                className={`relative flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
                   active
-                    ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_6px_rgba(0,0,0,0.6)] border border-zinc-600/60"
-                    : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                    ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_6px_rgba(0,0,0,0.6)] border border-zinc-600/60 scale-[1.02]"
+                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40 border border-transparent"
                 }`}
               >
+                {active && <span className="led-jewel led-amber !h-1.5 !w-1.5 shrink-0" />}
                 <Icon className="h-3.5 w-3.5" />
                 <span>{item.label}</span>
               </Link>

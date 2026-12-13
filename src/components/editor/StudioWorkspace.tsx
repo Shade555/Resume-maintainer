@@ -359,10 +359,10 @@ export function StudioWorkspace() {
                     playTactileClick("toggle");
                     setActiveTab(id);
                   }}
-                  className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all ${
+                  className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all duration-200 ${
                     activeTab === id
-                      ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow scale-[1.03]"
+                      : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/35"
                   }`}
                 >
                   {label}
@@ -370,7 +370,7 @@ export function StudioWorkspace() {
               ))}
             </div>
 
-            <div className="p-4 pt-1 space-y-4 max-h-[700px] overflow-y-auto">
+            <div key={activeTab} className="tab-panel-enter p-4 pt-1 space-y-4 max-h-[700px] overflow-y-auto">
               {/* BASICS */}
               {activeTab === "basics" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

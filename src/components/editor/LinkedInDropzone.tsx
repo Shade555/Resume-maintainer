@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { CheckCircle2, FileArchive, FileText, Loader2, Upload } from "lucide-react";
+import { CheckCircle2, FileArchive, FileText, Info, Loader2, Upload, X } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import type { Resume } from "@/lib/schema/resume";
 import { buildAIHeaders } from "@/lib/ui/client-store";
@@ -15,6 +15,7 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const processFile = async (file: File) => {
@@ -96,21 +97,62 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
           </p>
         </div>
 
-        <TactileButton
-          type="button"
-          size="sm"
-          onClick={() => inputRef.current?.click()}
-          disabled={loading}
-          className="shrink-0"
-        >
-          {loading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Upload className="h-3.5 w-3.5" />
-          )}
-          <span>{loading ? "Parsing..." : "Select PDF / ZIP"}</span>
-        </TactileButton>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              playTactileClick("toggle");
+              setShowGuide((prev) => !prev);
+            }}
+            aria-expanded={showGuide}
+            title="How to download your LinkedIn PDF or Data Archive ZIP"
+            className={`skeuo-btn rounded-lg px-2.5 py-1.5 text-[11px] font-mono transition-all ${
+              showGuide
+                ? "border-amber-500/60 text-amber-300"
+                : "text-zinc-300 hover:text-amber-300"
+            }`}
+          >
+            {showGuide ? <X className="h-3.5 w-3.5" /> : <Info className="h-3.5 w-3.5 text-amber-400" />}
+            <span>How to get it</span>
+          </button>
+
+          <TactileButton
+            type="button"
+            size="sm"
+            onClick={() => inputRef.current?.click()}
+            disabled={loading}
+          >
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            <span>{loading ? "Parsing..." : "Select PDF / ZIP"}</span>
+          </TactileButton>
+        </div>
       </div>
+
+      {showGuide && (
+        <div className="drawer-unfold mt-3 rounded-xl border border-amber-500/30 bg-zinc-950/85 p-3.5 text-[11px] text-zinc-300 space-y-2 shadow-inner">
+          <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            3 Ways to Export Your Profile Data (Zero Scraping)
+          </div>
+          <ol className="space-y-1.5 list-decimal list-inside text-zinc-300 leading-relaxed">
+            <li>
+              <span className="font-semibold text-zinc-100">LinkedIn Save-to-PDF (10 seconds):</span>{" "}
+              Open your LinkedIn Profile page → click <span className="font-mono text-amber-200">More</span> (below your headline) → select <span className="font-mono text-amber-200">Save to PDF</span> → drop the PDF here.
+            </li>
+            <li>
+              <span className="font-semibold text-zinc-100">Official LinkedIn Data Archive (.zip):</span>{" "}
+              Go to <span className="font-mono text-emerald-300">Settings &amp; Privacy → Data privacy → Get a copy of your data</span> → request <span className="font-mono text-zinc-100">Profile, Positions, Education, Skills, Certifications</span> → upload the <span className="font-mono">.zip</span> (zero AI tokens used!).
+            </li>
+            <li>
+              <span className="font-semibold text-zinc-100">Existing Resume PDF:</span>{" "}
+              Drop any prior resume PDF here to extract its content, or use <span className="font-mono text-amber-200">Clone PDF Format</span> above the preview to copy its exact layout.
+            </li>
+          </ol>
+        </div>
+      )}
 
       {status && (
         <div

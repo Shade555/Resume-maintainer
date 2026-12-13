@@ -105,7 +105,7 @@ async function main() {
     }
     const resumePath = getInput("resume-path", "resume.json");
     const outputPdf = getInput("output-pdf", "resume.pdf");
-    const template = getInput("template", "jake-ats");
+    const template = getInput("template", "ats-2026");
     const dryRun = getInput("dry-run", "false") === "true" || process.argv.includes("--dry-run");
     const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
     const aiProvider = getInput("ai-provider", "none");

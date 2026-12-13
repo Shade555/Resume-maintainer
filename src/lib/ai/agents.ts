@@ -80,20 +80,30 @@ function coerceResumeLikePayload(raw: unknown): unknown {
     const m = obj.meta as Record<string, unknown>;
     obj.meta = {
       theme:
+        m.theme === "ats-2026" ||
         m.theme === "classic-academic" ||
         m.theme === "jake-ats" ||
         m.theme === "minimal-mono" ||
-        m.theme === "compact-tech"
+        m.theme === "compact-tech" ||
+        m.theme === "custom"
           ? m.theme
-          : "classic-academic",
+          : "ats-2026",
+      careerStage: m.careerStage === "experienced" ? "experienced" : "entry",
       targetPageCount: m.targetPageCount === 2 ? 2 : 1,
       showEmptySections: typeof m.showEmptySections === "boolean" ? m.showEmptySections : true,
+      ...(typeof m.customTemplateTypst === "string"
+        ? { customTemplateTypst: m.customTemplateTypst }
+        : {}),
+      ...(typeof m.customTemplateName === "string"
+        ? { customTemplateName: m.customTemplateName }
+        : {}),
       lastSyncedAt: typeof m.lastSyncedAt === "string" ? m.lastSyncedAt : new Date().toISOString(),
       lockedFieldIds: Array.isArray(m.lockedFieldIds) ? m.lockedFieldIds : [],
     };
   } else {
     obj.meta = {
-      theme: "classic-academic",
+      theme: "ats-2026",
+      careerStage: "entry",
       targetPageCount: 1,
       showEmptySections: true,
       lastSyncedAt: new Date().toISOString(),
@@ -437,9 +447,14 @@ export function deterministicSynthesizeFromGitHub(
 
   return ResumeSchema.parse({
     meta: {
-      theme: existingSeed?.meta?.theme ?? "classic-academic",
+      theme: existingSeed?.meta?.theme ?? "ats-2026",
+      careerStage:
+        existingSeed?.meta?.careerStage ??
+        ((existingSeed?.work?.length ?? 0) >= 2 ? "experienced" : "entry"),
       targetPageCount: 1,
       showEmptySections: existingSeed?.meta?.showEmptySections ?? true,
+      customTemplateTypst: existingSeed?.meta?.customTemplateTypst,
+      customTemplateName: existingSeed?.meta?.customTemplateName,
       lastSyncedAt: new Date().toISOString(),
       lockedFieldIds: existingSeed?.meta?.lockedFieldIds ?? [],
     },
@@ -493,7 +508,7 @@ export async function synthesizeResumeFromSources({
       system: RESUME_WRITER_SYSTEM,
       prompt: `Generate a complete 1-page ATS resume JSON from these sources using the exact keys:
 {
-  "meta": { "theme": "classic-academic", "targetPageCount": 1, "showEmptySections": true, "lastSyncedAt": "...", "lockedFieldIds": [] },
+  "meta": { "theme": "ats-2026", "careerStage": "entry", "targetPageCount": 1, "showEmptySections": true, "lastSyncedAt": "...", "lockedFieldIds": [] },
   "basics": { "name": "", "label": "", "email": "", "phone": "", "location": "", "url": "", "github": "", "linkedin": "", "summary": "" },
   "education": [{ "id": "edu-1", "institution": "", "area": "", "studyType": "", "startDate": "", "endDate": "", "gpa": "" }],
   "work": [{ "id": "work-1", "company": "", "position": "", "location": "", "startDate": "", "endDate": "", "highlights": [{ "id": "wh-1", "text": "", "source": "linkedin", "locked": false }] }],
@@ -516,9 +531,16 @@ ${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
       ...generated,
       meta: {
         ...generated.meta,
-        theme: linkedinSeed?.meta?.theme ?? "classic-academic",
+        theme: linkedinSeed?.meta?.theme ?? "ats-2026",
+        careerStage:
+          linkedinSeed?.meta?.careerStage ??
+          (generated.work.length >= 2 || (linkedinSeed?.work?.length ?? 0) >= 2
+            ? "experienced"
+            : "entry"),
         targetPageCount: 1,
         showEmptySections: linkedinSeed?.meta?.showEmptySections ?? true,
+        customTemplateTypst: linkedinSeed?.meta?.customTemplateTypst,
+        customTemplateName: linkedinSeed?.meta?.customTemplateName,
         lastSyncedAt: new Date().toISOString(),
         lockedFieldIds: linkedinSeed?.meta?.lockedFieldIds ?? generated.meta.lockedFieldIds ?? [],
       },

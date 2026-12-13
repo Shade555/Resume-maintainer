@@ -32,9 +32,9 @@ inputs:
     required: false
     default: "resume.pdf"
   template:
-    description: "Typst template name (jake-ats | minimal-mono | compact-tech)"
+    description: "Typst template name (ats-2026 | classic-academic | jake-ats | minimal-mono | compact-tech)"
     required: false
-    default: "jake-ats"
+    default: "ats-2026"
   dry-run:
     description: "If true, writes updated files locally without pushing or opening a PR"
     required: false

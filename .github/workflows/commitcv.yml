@@ -28,4 +28,4 @@ jobs:
           ai-provider: "none"
           resume-path: "resume.json"
           output-pdf: "resume.pdf"
-          template: "jake-ats"
+          template: "ats-2026"

@@ -12,6 +12,7 @@ import {
   ScanLine,
   Sparkles,
   UploadCloud,
+  Wand2,
 } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import {
@@ -36,6 +37,7 @@ interface TypstPreviewDeckProps {
 }
 
 const THEMES: Array<{ id: ResumeTheme; label: string }> = [
+  { id: "ats-2026", label: "ATS 2026 ★" },
   { id: "classic-academic", label: "Academic" },
   { id: "jake-ats", label: "Jake ATS" },
   { id: "minimal-mono", label: "Minimal Mono" },
@@ -54,6 +56,8 @@ export function TypstPreviewDeck({
   const [viewMode, setViewMode] = useState<"pdf" | "xray">("pdf");
   const [compiling, setCompiling] = useState(false);
   const [fitting, setFitting] = useState(false);
+  const [cloningTemplate, setCloningTemplate] = useState(false);
+  const [templateDragging, setTemplateDragging] = useState(false);
   const [compileMs, setCompileMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
@@ -63,6 +67,7 @@ export function TypstPreviewDeck({
 
   const canvas1Ref = useRef<HTMLCanvasElement | null>(null);
   const canvas2Ref = useRef<HTMLCanvasElement | null>(null);
+  const templatePdfInputRef = useRef<HTMLInputElement | null>(null);
   const compileSeqRef = useRef(0);
 
   const runCompile = useCallback(async () => {
@@ -100,12 +105,16 @@ export function TypstPreviewDeck({
 
   useEffect(() => {
     if (!pdfBytes || viewMode !== "pdf") return;
+    let cancelled = false;
     const targets: HTMLCanvasElement[] = [];
     if (canvas1Ref.current) targets.push(canvas1Ref.current);
     if (pageCount > 1 && canvas2Ref.current) targets.push(canvas2Ref.current);
     if (targets.length === 0) return;
 
-    void renderPdfBytesToCanvases(pdfBytes, targets, 1.5);
+    void renderPdfBytesToCanvases(pdfBytes, targets, 1.5, () => cancelled).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [pdfBytes, viewMode, pageCount]);
 
   const handleAutoFitOnePage = async () => {
@@ -191,8 +200,49 @@ export function TypstPreviewDeck({
     URL.revokeObjectURL(url);
   };
 
+  const handleClonePdfTemplate = async (file: File) => {
+    if (!onChangeResume) return;
+    setCloningTemplate(true);
+    setFitNote(null);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/templates/from-pdf", {
+        method: "POST",
+        body: formData,
+      });
+      const json = (await res.json()) as {
+        typstSource?: string;
+        spec?: { summaryText: string };
+        error?: string;
+      };
+      if (!res.ok || !json.typstSource) {
+        throw new Error(json.error || "Could not clone format from PDF");
+      }
+      onChangeResume({
+        ...resume,
+        meta: {
+          ...resume.meta,
+          theme: "custom",
+          customTemplateTypst: json.typstSource,
+          customTemplateName: file.name,
+          layoutOverrides: undefined,
+        },
+      });
+      setFitNote(
+        `Cloned custom layout from ${file.name}${json.spec?.summaryText ? ` (${json.spec.summaryText})` : ""}.`
+      );
+      playTactileClick("success");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PDF template cloning failed");
+    } finally {
+      setCloningTemplate(false);
+    }
+  };
+
   const atsPassedCount = xray?.checks.filter((c) => c.passed).length ?? 0;
-  const atsTotalCount = xray?.checks.length ?? 5;
+  const atsTotalCount = xray?.checks.length ?? 6;
 
   return (
     <div className="skeuo-panel rounded-2xl overflow-hidden flex flex-col">
@@ -274,8 +324,32 @@ export function TypstPreviewDeck({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!compactHeader && onChangeResume ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5">
-                {THEMES.map((t) => {
+              <input
+                ref={templatePdfInputRef}
+                type="file"
+                accept=".pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleClonePdfTemplate(file);
+                  e.target.value = "";
+                }}
+              />
+
+              <div className="skeuo-well flex flex-wrap items-center rounded-lg p-0.5 gap-0.5">
+                {[
+                  ...THEMES,
+                  ...(resume.meta.customTemplateTypst
+                    ? [
+                        {
+                          id: "custom" as ResumeTheme,
+                          label: resume.meta.customTemplateName
+                            ? `PDF: ${resume.meta.customTemplateName.replace(/\.pdf$/i, "").slice(0, 12)}`
+                            : "Custom PDF",
+                        },
+                      ]
+                    : []),
+                ].map((t) => {
                   const active = resume.meta.theme === t.id;
                   return (
                     <button
@@ -288,9 +362,9 @@ export function TypstPreviewDeck({
                           meta: { ...resume.meta, theme: t.id, layoutOverrides: undefined },
                         });
                       }}
-                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-all ${
+                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-all duration-150 ${
                         active
-                          ? "bg-zinc-700/80 text-amber-300 shadow-sm"
+                          ? "bg-gradient-to-b from-zinc-600/80 to-zinc-800/90 text-amber-300 shadow-sm border border-zinc-500/40 scale-[1.02]"
                           : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
@@ -300,27 +374,95 @@ export function TypstPreviewDeck({
                 })}
               </div>
 
+              {/* Career Stage Rocker (Entry/Student vs Experienced) */}
+              <div
+                className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5"
+                title="Career Stage controls section ordering in ATS 2026"
+              >
+                {(
+                  [
+                    ["entry", "Entry / Student"],
+                    ["experienced", "Experienced"],
+                  ] as const
+                ).map(([stage, label]) => {
+                  const active = (resume.meta.careerStage ?? "entry") === stage;
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      onClick={() => {
+                        playTactileClick("toggle");
+                        onChangeResume({
+                          ...resume,
+                          meta: { ...resume.meta, careerStage: stage },
+                        });
+                      }}
+                      className={`rounded-md px-2 py-1 font-mono text-[10px] transition-all duration-150 ${
+                        active
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   playTactileClick("toggle");
-                  onChangeResume({
-                    ...resume,
-                    meta: {
-                      ...resume.meta,
-                      showEmptySections: !(resume.meta.showEmptySections ?? true),
-                    },
-                  });
+                  templatePdfInputRef.current?.click();
                 }}
-                title="Always show all 7 core resume sections (Summary, Education, Experience, Projects, Leadership, Skills, Certifications)"
-                className={`rounded-lg border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all ${
-                  (resume.meta.showEmptySections ?? true)
-                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                    : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
-                }`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setTemplateDragging(true);
+                }}
+                onDragLeave={() => setTemplateDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setTemplateDragging(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file && file.name.toLowerCase().endsWith(".pdf")) {
+                    void handleClonePdfTemplate(file);
+                  }
+                }}
+                disabled={cloningTemplate}
+                title="Drop or select any reference Resume PDF to clone its visual format into a custom Typst template"
+                className="skeuo-btn rounded-lg px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-amber-300 border-amber-500/40"
               >
-                {(resume.meta.showEmptySections ?? true) ? "7-Section Blueprint: ON" : "Hide Empty Sections"}
+                {cloningTemplate ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3 w-3 text-amber-400" />
+                )}
+                <span>{cloningTemplate ? "Cloning..." : "Clone PDF Format"}</span>
               </button>
+
+              {resume.meta.theme !== "ats-2026" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTactileClick("toggle");
+                    onChangeResume({
+                      ...resume,
+                      meta: {
+                        ...resume.meta,
+                        showEmptySections: !(resume.meta.showEmptySections ?? true),
+                      },
+                    });
+                  }}
+                  title="Always show all 7 core resume sections (Summary, Education, Experience, Projects, Leadership, Skills, Certifications)"
+                  className={`rounded-lg border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all ${
+                    (resume.meta.showEmptySections ?? true)
+                      ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                      : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {(resume.meta.showEmptySections ?? true) ? "7-Section Blueprint: ON" : "Hide Empty Sections"}
+                </button>
+              )}
             </div>
           ) : (
             <div className="font-mono text-[11px] text-zinc-400">
@@ -386,8 +528,28 @@ export function TypstPreviewDeck({
         )}
       </div>
 
-      {/* Drafting Mat / X-Ray Well */}
-      <div className="skeuo-well relative min-h-[560px] max-h-[820px] overflow-auto p-4 sm:p-6">
+      {/* Drafting Mat / X-Ray Well (also accepts dropped reference PDF templates) */}
+      <div
+        onDragOver={(e) => {
+          if (onChangeResume) {
+            e.preventDefault();
+            setTemplateDragging(true);
+          }
+        }}
+        onDragLeave={() => setTemplateDragging(false)}
+        onDrop={(e) => {
+          if (!onChangeResume) return;
+          e.preventDefault();
+          setTemplateDragging(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file && file.name.toLowerCase().endsWith(".pdf")) {
+            void handleClonePdfTemplate(file);
+          }
+        }}
+        className={`skeuo-well relative min-h-[560px] max-h-[820px] overflow-auto p-4 sm:p-6 transition-all ${
+          templateDragging ? "ring-2 ring-inset ring-amber-400/70 bg-amber-500/5" : ""
+        }`}
+      >
         {error && (
           <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-500/40 bg-red-950/50 p-3.5 text-xs text-red-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-400 mt-0.5" />
@@ -401,7 +563,7 @@ export function TypstPreviewDeck({
         )}
 
         {viewMode === "pdf" ? (
-          <div className="flex flex-col items-center gap-5">
+          <div key="view-pdf" className="tab-panel-enter flex flex-col items-center gap-5">
             {!pdfBytes && compiling && (
               <div className="flex flex-col items-center justify-center py-28 gap-3 text-zinc-400">
                 <Loader2 className="h-7 w-7 animate-spin text-amber-400" />
@@ -411,18 +573,18 @@ export function TypstPreviewDeck({
               </div>
             )}
 
-            <div className={`drafting-paper rounded-sm overflow-hidden transition-opacity ${pdfBytes ? "opacity-100" : "opacity-0 h-0"}`}>
+            <div className={`drafting-paper rounded-sm overflow-hidden transition-all duration-300 ${pdfBytes ? "opacity-100 scale-100" : "opacity-0 scale-[0.985] h-0"}`}>
               <canvas ref={canvas1Ref} className="block max-w-full h-auto" />
             </div>
 
             {pageCount > 1 && (
-              <div className="drafting-paper rounded-sm overflow-hidden">
+              <div className="drafting-paper rounded-sm overflow-hidden transition-all duration-300">
                 <canvas ref={canvas2Ref} className="block max-w-full h-auto" />
               </div>
             )}
           </div>
         ) : (
-          <div className="relative space-y-4">
+          <div key="view-xray" className="tab-panel-enter relative space-y-4">
             {/* Animated X-Ray Laser Sweep */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-16 overflow-hidden">
               <div className="xray-scanline h-0.5 w-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_14px_#f59e0b]" />

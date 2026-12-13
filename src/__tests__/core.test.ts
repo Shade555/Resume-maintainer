@@ -19,6 +19,7 @@ import {
   parseLinkedInExportZip,
 } from "../lib/ingest/linkedin";
 import { escapeLatex, exportResumeToLatex } from "../lib/pdf/export-latex";
+import { buildCustomTypstTemplate, type ExtractedPdfLayoutSpec } from "../lib/pdf/template-extractor";
 import {
   buildNormalizedSkillCategories,
   normalizeProjectStack,
@@ -48,13 +49,55 @@ describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
     expect(escaped).not.toContain("\\textbackslash\\{\\}");
   });
 
-  it("produces an Overleaf-ready .tex document", () => {
-    const tex = exportResumeToLatex(DEFAULT_RESUME);
-    expect(tex).toContain("\\documentclass[letterpaper,11pt]{article}");
-    expect(tex).toContain("\\section{Experience}");
-    expect(tex).toContain("\\section{Projects}");
-    expect(tex).toContain("\\section{Leadership \\& Activities}");
-    expect(tex).toContain("Ada Lovelace");
+  it("produces an Overleaf-ready .tex document for ats-2026 and jake-ats", () => {
+    const atsEntryTex = exportResumeToLatex(DEFAULT_RESUME);
+    expect(atsEntryTex).toContain("\\usepackage{cmap}");
+    expect(atsEntryTex).toContain("\\pdfgentounicode=1");
+    expect(atsEntryTex).toContain("\\section{Work Experience}");
+    expect(atsEntryTex.indexOf("\\section{Education}")).toBeLessThan(
+      atsEntryTex.indexOf("\\section{Work Experience}")
+    );
+
+    const atsExpTex = exportResumeToLatex({
+      ...DEFAULT_RESUME,
+      meta: { ...DEFAULT_RESUME.meta, theme: "ats-2026", careerStage: "experienced" },
+    });
+    expect(atsExpTex.indexOf("\\section{Work Experience}")).toBeLessThan(
+      atsExpTex.indexOf("\\section{Education}")
+    );
+
+    const jakeTex = exportResumeToLatex({
+      ...DEFAULT_RESUME,
+      meta: { ...DEFAULT_RESUME.meta, theme: "jake-ats" },
+    });
+    expect(jakeTex).toContain("\\documentclass[letterpaper,11pt]{article}");
+    expect(jakeTex).toContain("\\section{Experience}");
+    expect(jakeTex).toContain("\\section{Projects}");
+    expect(jakeTex).toContain("\\section{Leadership \\& Activities}");
+    expect(jakeTex).toContain("Ada Lovelace");
+  });
+
+  it("builds a valid custom Typst template matching an extracted PDF layout spec", () => {
+    const mockSpec: ExtractedPdfLayoutSpec = {
+      sourceFileName: "resume-3.pdf",
+      headerAlign: "center",
+      accentHex: "#1b4b82",
+      linkHex: "#1d4ed8",
+      headingCase: "title",
+      showHeadingRule: true,
+      bodyFontSize: 9.8,
+      marginV: 0.42,
+      marginH: 0.5,
+      bulletSeparator: "  •  ",
+      skillLayout: "stacked",
+      projectLayout: "two-line-italic-stack",
+      sectionOrder: ["summary", "education", "work", "projects", "leadership", "skills", "achievements"],
+      summaryText: "Centered header · #1b4b82 headings",
+    };
+    const typ = buildCustomTypstTemplate(mockSpec);
+    expect(typ).toContain('#let accent = rgb("#1b4b82")');
+    expect(typ).toContain("render_education()");
+    expect(typ).toContain("render_leadership()");
   });
 });
 
@@ -194,7 +237,8 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
     expect(synth.projects[0]?.name).toBe("turbo-compiler");
     expect(synth.basics.summary).toBeTruthy();
     expect(synth.leadership.length).toBeGreaterThanOrEqual(1);
-    expect(synth.meta.theme).toBe("classic-academic");
+    expect(synth.meta.theme).toBe("ats-2026");
+    expect(synth.meta.careerStage).toBe("entry");
     expect(synth.meta.showEmptySections).toBe(true);
     expect(JSON.stringify(synth.projects)).not.toContain("Initial commit");
 

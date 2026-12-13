@@ -55,9 +55,11 @@ export async function extractTextFromPdfServer(pdfBytes: Uint8Array): Promise<st
 export async function compileWithTypstCli(resume: Resume): Promise<Uint8Array | null> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "commitcv-"));
   try {
-    const theme = resume.meta.theme || "jake-ats";
-    const templatePath = path.join(process.cwd(), "templates", `${theme}.typ`);
-    const templateContent = await fs.readFile(templatePath, "utf8");
+    const theme = resume.meta.theme || "ats-2026";
+    const templateContent =
+      theme === "custom" && resume.meta.customTemplateTypst?.trim()
+        ? resume.meta.customTemplateTypst
+        : await fs.readFile(path.join(process.cwd(), "templates", `${theme}.typ`), "utf8");
 
     await fs.writeFile(path.join(tmpDir, "resume.json"), JSON.stringify(resume, null, 2), "utf8");
     await fs.writeFile(path.join(tmpDir, "main.typ"), templateContent, "utf8");

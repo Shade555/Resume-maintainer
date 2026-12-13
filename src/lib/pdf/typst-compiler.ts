@@ -10,6 +10,13 @@ export interface TypstCompileResult {
 }
 
 const DEFAULT_OVERRIDES: Record<ResumeTheme, Required<LayoutOverrides>> = {
+  "ats-2026": {
+    fontSize: 10,
+    marginV: 0.5,
+    marginH: 0.55,
+    sectionGap: 4,
+    itemGap: 2,
+  },
   "classic-academic": {
     fontSize: 9.2,
     marginV: 0.36,
@@ -35,6 +42,13 @@ const DEFAULT_OVERRIDES: Record<ResumeTheme, Required<LayoutOverrides>> = {
     fontSize: 9.5,
     marginV: 0.38,
     marginH: 0.42,
+    sectionGap: 5.5,
+    itemGap: 3,
+  },
+  custom: {
+    fontSize: 9.8,
+    marginV: 0.42,
+    marginH: 0.5,
     sectionGap: 5.5,
     itemGap: 3,
   },
@@ -85,6 +99,9 @@ async function getCompiler(): Promise<TypstCompilerInstance> {
 }
 
 export async function fetchTypstTemplate(theme: ResumeTheme): Promise<string> {
+  if (theme === "custom") {
+    return fetchTypstTemplate("ats-2026");
+  }
   const cached = templateCache.get(theme);
   if (cached) return cached;
 
@@ -114,10 +131,12 @@ export async function compileResumeToPdf(
 
   try {
     const start = performance.now();
-    const theme = resume.meta.theme ?? "classic-academic";
+    const theme = resume.meta.theme ?? "ats-2026";
     const [compiler, templateSource] = await Promise.all([
       getCompiler(),
-      fetchTypstTemplate(theme),
+      theme === "custom" && resume.meta.customTemplateTypst?.trim()
+        ? Promise.resolve(resume.meta.customTemplateTypst)
+        : fetchTypstTemplate(theme),
     ]);
 
     const base = DEFAULT_OVERRIDES[theme];

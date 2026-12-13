@@ -84,7 +84,7 @@ jobs:
           ai-api-key: \${{ secrets.AI_API_KEY }}
           resume-path: "resume.json"
           output-pdf: "resume.pdf"
-          template: "jake-ats"`;
+          template: "ats-2026"`;
 
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8 space-y-6">

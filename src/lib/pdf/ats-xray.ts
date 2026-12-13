@@ -25,8 +25,11 @@ export interface AtsXrayReport {
 let pdfjsConfigured = false;
 
 async function getPdfJs() {
+  if (typeof window === "undefined") {
+    return import("pdfjs-dist/legacy/build/pdf.mjs");
+  }
   const pdfjs = await import("pdfjs-dist");
-  if (!pdfjsConfigured && typeof window !== "undefined") {
+  if (!pdfjsConfigured) {
     pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
     pdfjsConfigured = true;
   }
@@ -44,7 +47,10 @@ export async function extractPdfTextAndPageCount(pdfBytes: Uint8Array): Promise<
 }> {
   const pdfjs = await getPdfJs();
   const dataCopy = new Uint8Array(pdfBytes);
-  const loadingTask = pdfjs.getDocument({ data: dataCopy });
+  const loadingTask = pdfjs.getDocument({
+    data: dataCopy,
+    ...(typeof window === "undefined" ? { useWorkerFetch: false, verbosity: 0 } : {}),
+  });
   const doc = await loadingTask.promise;
 
   const pages: string[] = [];
@@ -80,44 +86,102 @@ export async function extractPdfTextAndPageCount(pdfBytes: Uint8Array): Promise<
   };
 }
 
+const activeCanvasTasks = new WeakMap<
+  HTMLCanvasElement,
+  { cancel: () => void; promise: Promise<unknown> }
+>();
+const canvasRenderSeq = new WeakMap<HTMLCanvasElement, number>();
+
 /**
  * Renders PDF pages onto HTML5 canvas elements inside a container with crisp HiDPI scaling.
+ * Cancels & awaits any overlapping render on the same canvas so React StrictMode / rapid edits
+ * never trigger PDF.js "Cannot use the same canvas during multiple render() operations".
  */
 export async function renderPdfBytesToCanvases(
   pdfBytes: Uint8Array,
   canvases: HTMLCanvasElement[],
-  scale = 1.65
+  scale = 1.65,
+  isCancelled?: () => boolean
 ): Promise<number> {
+  const tokens = canvases.map((canvas) => {
+    const seq = (canvasRenderSeq.get(canvas) ?? 0) + 1;
+    canvasRenderSeq.set(canvas, seq);
+    return seq;
+  });
+
+  if (isCancelled?.()) return 0;
+
   const pdfjs = await getPdfJs();
+  if (isCancelled?.()) return 0;
+
   const dataCopy = new Uint8Array(pdfBytes);
   const doc = await pdfjs.getDocument({ data: dataCopy }).promise;
-  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const numPages = doc.numPages;
 
-  const renderCount = Math.min(doc.numPages, canvases.length);
-  for (let i = 0; i < renderCount; i++) {
-    const page = await doc.getPage(i + 1);
-    const viewport = page.getViewport({ scale });
-    const canvas = canvases[i]!;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) continue;
+  try {
+    if (isCancelled?.()) return numPages;
+    const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const renderCount = Math.min(numPages, canvases.length);
 
-    canvas.width = Math.floor(viewport.width * dpr);
-    canvas.height = Math.floor(viewport.height * dpr);
-    canvas.style.width = `${Math.floor(viewport.width)}px`;
-    canvas.style.height = `${Math.floor(viewport.height)}px`;
+    for (let i = 0; i < renderCount; i++) {
+      if (isCancelled?.()) break;
+      const canvas = canvases[i]!;
+      const expectedSeq = tokens[i]!;
+      if (canvasRenderSeq.get(canvas) !== expectedSeq) continue;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      const prevTask = activeCanvasTasks.get(canvas);
+      if (prevTask) {
+        try {
+          prevTask.cancel();
+        } catch {
+          // Ignore if already finished
+        }
+        await prevTask.promise.catch(() => {});
+      }
+
+      if (isCancelled?.() || canvasRenderSeq.get(canvas) !== expectedSeq) continue;
+
+      const page = await doc.getPage(i + 1);
+      if (isCancelled?.() || canvasRenderSeq.get(canvas) !== expectedSeq) continue;
+
+      const viewport = page.getViewport({ scale });
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+
+      canvas.width = Math.floor(viewport.width * dpr);
+      canvas.height = Math.floor(viewport.height * dpr);
+      canvas.style.width = `${Math.floor(viewport.width)}px`;
+      canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const task = page.render({ canvasContext: ctx, viewport, canvas });
+      activeCanvasTasks.set(canvas, task);
+      try {
+        await task.promise;
+      } catch (err) {
+        if (!(err instanceof Error && err.name === "RenderingCancelledException")) {
+          // Ignore normal cancellation errors cleanly
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.toLowerCase().includes("cancel")) {
+            throw err;
+          }
+        }
+      } finally {
+        if (activeCanvasTasks.get(canvas) === task) {
+          activeCanvasTasks.delete(canvas);
+        }
+      }
+    }
+  } finally {
+    await doc.destroy().catch(() => {});
   }
 
-  const numPages = doc.numPages;
-  await doc.destroy();
   return numPages;
 }
 
 /**
  * Inspects the actual compiled PDF bytes with PDF.js to verify what an ATS parser
- * (Greenhouse, Lever, Workday) reads from the text layer.
+ * (Greenhouse, Lever, Workday) reads from the text layer against 2026 ATS standards.
  */
 export async function runAtsXrayAnalysis(
   pdfBytes: Uint8Array,
@@ -126,73 +190,164 @@ export async function runAtsXrayAnalysis(
 ): Promise<AtsXrayReport> {
   const { pageCount, rawText } = await extractPdfTextAndPageCount(pdfBytes);
   const lower = rawText.toLowerCase();
+  const nonEmptyLines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   const words = rawText.trim().split(/\s+/).filter(Boolean);
 
-  const nameFound = resume.basics.name
-    ? lower.includes(resume.basics.name.toLowerCase().split(" ")[0] ?? "")
-    : true;
+  // 1. Page Count Check
+  const targetPages = resume.meta.targetPageCount ?? 1;
+  const pageFitOk = pageCount <= targetPages;
+
+  // 2. Contact Extraction Check (Name, Email, GitHub/LinkedIn URLs, Phone digits)
+  const nameTokens = resume.basics.name
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+  const nameFound =
+    nameTokens.length > 0 ? nameTokens.every((t) => lower.includes(t)) : nonEmptyLines.length > 0;
   const emailFound = resume.basics.email
     ? lower.includes(resume.basics.email.toLowerCase())
     : /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(rawText);
 
-  const expectedSections = [
-    resume.education.length > 0 ? "education" : null,
-    resume.work.length > 0 ? "experience" : null,
-    resume.projects.some((p) => p.visible) ? "projects" : null,
-    resume.skills.length > 0 ? "skills" : null,
-  ].filter((x): x is string => Boolean(x));
+  const normalizeHandle = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/^https?:\/\/(www\.)?/, "")
+      .replace(/\/+$/, "");
 
-  const sectionsFound = expectedSections.filter((sec) => lower.includes(sec));
+  const ghHandle = resume.basics.github
+    ? normalizeHandle(resume.basics.github).replace(/^github\.com\//, "")
+    : "";
+  const ghFound = ghHandle ? lower.includes(ghHandle) : true;
 
-  // Verify reading order: Basics/Header appears before Experience/Projects
-  const nameIdx = resume.basics.name
-    ? lower.indexOf(resume.basics.name.toLowerCase())
-    : 0;
-  const expIdx = lower.indexOf("experience");
-  const projIdx = lower.indexOf("projects");
-  const firstBodyIdx = [expIdx, projIdx].filter((n) => n >= 0).sort((a, b) => a - b)[0] ?? 999999;
-  const readingOrderOk = nameIdx >= 0 && nameIdx < firstBodyIdx;
+  const liHandle = resume.basics.linkedin
+    ? normalizeHandle(resume.basics.linkedin).replace(/^linkedin\.com\/in\//, "")
+    : "";
+  const liFound = liHandle ? lower.includes(liHandle) : true;
 
-  // Check for garbled unicode replacement characters
-  const encodingClean = !rawText.includes("\uFFFD") && rawText.trim().length > 80;
+  const phoneDigits = (resume.basics.phone || "").replace(/\D/g, "");
+  const rawDigits = rawText.replace(/\D/g, "");
+  const phoneFound = phoneDigits.length >= 7 ? rawDigits.includes(phoneDigits.slice(-7)) : true;
+
+  const contactMissing: string[] = [];
+  if (!nameFound) contactMissing.push("name");
+  if (!emailFound) contactMissing.push("email");
+  if (!ghFound) contactMissing.push("GitHub");
+  if (!liFound) contactMissing.push("LinkedIn");
+  if (!phoneFound) contactMissing.push("phone");
+  const contactOk = contactMissing.length === 0;
+
+  // 3. Linear Reading Order Check (Name + contact within first 10 lines & before body sections)
+  const headerWindow = nonEmptyLines.slice(0, 10).join("\n").toLowerCase();
+  const headerHasName =
+    nameTokens.length > 0 ? nameTokens.every((t) => headerWindow.includes(t)) : false;
+  const headerHasContact =
+    /@|github\.com|linkedin\.com|\+?\d{3}[\s.-]?\d{3}/i.test(headerWindow);
+  const nameIdx = resume.basics.name ? lower.indexOf(resume.basics.name.toLowerCase()) : 0;
+  const bodyIndices = [
+    lower.search(/\b(work\s+)?experience\b/),
+    lower.search(/\beducation\b/),
+    lower.search(/\bprojects\b/),
+    lower.search(/\b(technical\s+)?skills\b/),
+  ].filter((n) => n >= 0);
+  const firstBodyIdx = bodyIndices.length > 0 ? Math.min(...bodyIndices) : 999999;
+  const readingOrderOk =
+    headerHasName && headerHasContact && nameIdx >= 0 && nameIdx < firstBodyIdx;
+
+  // 4. Standard Section Headings Check
+  const expectedSections: Array<{ label: string; re: RegExp }> = [];
+  if (resume.education.length > 0) {
+    expectedSections.push({ label: "Education", re: /\beducation\b/i });
+  }
+  if (resume.work.length > 0) {
+    expectedSections.push({ label: "Work Experience", re: /\b(work\s+)?experience\b/i });
+  }
+  if (resume.projects.some((p) => p.visible)) {
+    expectedSections.push({ label: "Projects", re: /\bprojects\b/i });
+  }
+  if (resume.skills.length > 0) {
+    expectedSections.push({
+      label: "Technical Skills",
+      re: /\b(technical\s+)?skills|core\s+stack\b/i,
+    });
+  }
+  const sectionsFound = expectedSections.filter((sec) => sec.re.test(rawText));
+
+  // 5. Unicode & Ligature Integrity Check
+  const hasReplacementChar = rawText.includes("\uFFFD");
+  const puaMatches = rawText.match(/[\uE000-\uF8FF]/g) ?? [];
+  const ligatureMatches = rawText.match(/[\uFB00-\uFB06]/g) ?? [];
+  const encodingClean =
+    !hasReplacementChar &&
+    puaMatches.length === 0 &&
+    ligatureMatches.length === 0 &&
+    rawText.trim().length > 80;
+
+  // 6. Date Consistency Check across extracted PDF text
+  const detectedDateStyles = new Set<string>();
+  if (/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b/i.test(rawText)) {
+    detectedDateStyles.add("MMM YYYY");
+  }
+  if (/\b\d{1,2}\/\d{4}\b/.test(rawText)) {
+    detectedDateStyles.add("MM/YYYY");
+  }
+  if (/\b\d{4}-\d{2}\b/.test(rawText)) {
+    detectedDateStyles.add("YYYY-MM");
+  }
+  if (/(?:^|\s)'\d{2}\b/.test(rawText)) {
+    detectedDateStyles.add("'YY");
+  }
+  const datesConsistent =
+    !detectedDateStyles.has("'YY") && detectedDateStyles.size <= 1;
 
   const checks: AtsXrayCheck[] = [
     {
       id: "page-fit",
-      label: "Single-Page Fit",
-      passed: pageCount === 1,
-      detail: pageCount === 1 ? "Compiled cleanly onto 1 US-Letter page." : `Spilled to ${pageCount} pages — run Auto-1-Page Fit.`,
+      label: "Page Count Limit",
+      passed: pageFitOk,
+      detail: pageFitOk
+        ? `Compiled cleanly onto ${pageCount}/${targetPages} US-Letter page.`
+        : `Spilled to ${pageCount} pages (target ${targetPages}) — run Auto-Fit.`,
     },
     {
       id: "contact-layer",
       label: "Contact Extraction",
-      passed: nameFound && emailFound,
-      detail:
-        nameFound && emailFound
-          ? "Candidate name and email parsed verbatim from PDF text stream."
-          : "Missing name or email in extracted PDF text layer.",
+      passed: contactOk,
+      detail: contactOk
+        ? "Name, email, and profile links/phone survived in raw PDF text stream."
+        : `Missing from extracted PDF text: ${contactMissing.join(", ")}.`,
     },
     {
       id: "reading-order",
       label: "Linear Reading Order",
       passed: readingOrderOk,
       detail: readingOrderOk
-        ? "Single-column linear flow verified (header precedes body sections)."
-        : "Header text order unexpected; verify template structure.",
+        ? "Name and contact appear in top 10 lines before all body sections."
+        : "Header info missing from top 10 lines or obscured by page header/columns.",
     },
     {
       id: "section-headers",
       label: "Standard ATS Headings",
       passed: sectionsFound.length === expectedSections.length,
-      detail: `${sectionsFound.length}/${expectedSections.length} standard section headings detected.`,
+      detail: `${sectionsFound.length}/${expectedSections.length} standard ATS section headings detected.`,
     },
     {
       id: "font-encoding",
-      label: "Unicode Text Layer",
+      label: "Unicode & Ligature Integrity",
       passed: encodingClean,
       detail: encodingClean
-        ? "Clean UTF-8 glyph mapping with zero garbled ligatures."
-        : "Unexpected characters or empty text stream detected.",
+        ? "Pure UTF-8 ASCII text with 0 broken ligatures or PUA icon glyphs."
+        : `Detected glyph issues (${hasReplacementChar ? "FFFD " : ""}${puaMatches.length} PUA icons, ${ligatureMatches.length} fused ligatures).`,
+    },
+    {
+      id: "date-consistency",
+      label: "Date Format Consistency",
+      passed: datesConsistent,
+      detail: datesConsistent
+        ? `Consistent date formatting (${Array.from(detectedDateStyles).join(", ") || "clean"}).`
+        : `Mixed/abbreviated date formats detected (${Array.from(detectedDateStyles).join(", ")}). Normalize to MMM YYYY.`,
     },
   ];
 

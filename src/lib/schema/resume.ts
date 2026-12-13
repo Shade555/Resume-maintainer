@@ -12,10 +12,12 @@ export const HighlightSchema = z.object({
 export type Highlight = z.infer<typeof HighlightSchema>;
 
 export const ResumeThemeSchema = z.enum([
+  "ats-2026",
   "classic-academic",
   "jake-ats",
   "minimal-mono",
   "compact-tech",
+  "custom",
 ]);
 export type ResumeTheme = z.infer<typeof ResumeThemeSchema>;
 
@@ -28,10 +30,16 @@ export const LayoutOverridesSchema = z.object({
 });
 export type LayoutOverrides = z.infer<typeof LayoutOverridesSchema>;
 
+export const CareerStageSchema = z.enum(["entry", "experienced"]);
+export type CareerStage = z.infer<typeof CareerStageSchema>;
+
 export const ResumeMetaSchema = z.object({
-  theme: ResumeThemeSchema.default("classic-academic"),
+  theme: ResumeThemeSchema.default("ats-2026"),
+  careerStage: CareerStageSchema.default("entry"),
   targetPageCount: z.number().int().min(1).max(2).default(1),
   showEmptySections: z.boolean().default(true),
+  customTemplateTypst: z.string().optional(),
+  customTemplateName: z.string().optional(),
   lastSyncedAt: z.string().default(() => new Date().toISOString()),
   lockedFieldIds: z.array(z.string()).default([]),
   layoutOverrides: LayoutOverridesSchema.optional(),
@@ -121,7 +129,8 @@ export type LeadershipEntry = z.infer<typeof LeadershipEntrySchema>;
 
 export const ResumeSchema = z.object({
   meta: ResumeMetaSchema.default({
-    theme: "classic-academic",
+    theme: "ats-2026",
+    careerStage: "entry",
     targetPageCount: 1,
     showEmptySections: true,
     lastSyncedAt: new Date().toISOString(),

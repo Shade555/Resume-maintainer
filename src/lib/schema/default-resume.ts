@@ -2,7 +2,8 @@ import type { Resume } from "./resume";
 
 export const DEFAULT_RESUME: Resume = {
   meta: {
-    theme: "classic-academic",
+    theme: "ats-2026",
+    careerStage: "entry",
     targetPageCount: 1,
     showEmptySections: true,
     lastSyncedAt: new Date().toISOString(),
@@ -18,7 +19,7 @@ export const DEFAULT_RESUME: Resume = {
     github: "ada-lovelace",
     linkedin: "ada-lovelace",
     summary:
-      "Systems and full-stack software engineer with production experience building distributed build infrastructure, high-throughput data pipelines, and developer tooling in TypeScript, Rust, and PostgreSQL.",
+      "Systems and full-stack software engineer building distributed build infrastructure, streaming data pipelines, and developer tools in TypeScript, Rust, Go, and PostgreSQL.",
   },
   education: [
     {
@@ -29,7 +30,7 @@ export const DEFAULT_RESUME: Resume = {
       startDate: "Aug 2018",
       endDate: "May 2022",
       gpa: "3.92/4.0",
-      courses: ["Operating Systems", "Distributed Systems", "Compilers", "Databases"],
+      courses: ["Operating Systems", "Distributed Systems", "Compilers"],
     },
   ],
   work: [
@@ -85,13 +86,13 @@ export const DEFAULT_RESUME: Resume = {
       highlights: [
         {
           id: "ph-1",
-          text: "Engineered a deterministic resume compiler using Typst WebAssembly and Zod schemas, achieving <80ms live browser PDF previews with zero TeX Live server bloat.",
+          text: "Engineered deterministic resume compiler using Typst WASM and Zod schemas, achieving <80ms browser PDF renders.",
           source: "github",
           locked: false,
         },
         {
           id: "ph-2",
-          text: "Automated weekly GitHub release and PR ingestion via a standalone GitHub Action that opens reviewable Pull Requests with rendered PNG diffs.",
+          text: "Automated weekly GitHub release and PR ingestion via standalone GitHub Action opening Pull Requests with PNG diffs.",
           source: "github",
           locked: false,
         },
@@ -124,16 +125,7 @@ export const DEFAULT_RESUME: Resume = {
       startDate: "Jan 2024",
       endDate: "Present",
       description:
-        "Maintain automated WASM build recipes, triage community pull requests, and mentor new systems contributors.",
-    },
-    {
-      id: "lead-2",
-      role: "Technical Lead",
-      organization: "UC Berkeley Systems & Security Club",
-      startDate: "Sep 2020",
-      endDate: "May 2022",
-      description:
-        "Organized weekly distributed systems paper reading groups and hands-on Rust/Linux workshops for 120+ members.",
+        "Maintain automated WASM build recipes and triage community pull requests for compiler tooling.",
     },
   ],
   skills: [
@@ -158,14 +150,13 @@ export const DEFAULT_RESUME: Resume = {
       id: "ach-1",
       title: "1st Place, Systems & DevTools Track — HackMIT",
       issuer: "MIT",
-      date: "2021",
-      description: "Built a live eBPF syscall visualizer for container debugging.",
+      date: "Oct 2021",
     },
     {
       id: "ach-2",
       title: "CNCF Certified Kubernetes Application Developer (CKAD)",
       issuer: "Cloud Native Computing Foundation",
-      date: "2023",
+      date: "Aug 2023",
     },
   ],
 };
