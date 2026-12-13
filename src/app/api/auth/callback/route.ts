@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { upsertUserProfile } from "@/lib/db/store";
@@ -5,11 +7,22 @@ import { upsertUserProfile } from "@/lib/db/store";
 export async function GET(req: Request) {
   const { searchParams, origin } = new URL(req.url);
   const code = searchParams.get("code");
+  const state = searchParams.get("state");
   const clientId = process.env.GITHUB_CLIENT_ID?.trim();
   const clientSecret = process.env.GITHUB_CLIENT_SECRET?.trim();
 
-  if (!code || !clientId || !clientSecret) {
+  if (!code || !state || !clientId || !clientSecret) {
     return NextResponse.redirect(`${origin}/settings?authError=oauth_not_configured`);
+  }
+
+  const cookieStore = await cookies();
+  const expectedState = cookieStore.get("commitcv_oauth_state")?.value;
+  const stateMatches =
+    expectedState &&
+    expectedState.length === state.length &&
+    crypto.timingSafeEqual(Buffer.from(expectedState), Buffer.from(state));
+  if (!stateMatches) {
+    return NextResponse.redirect(`${origin}/settings?authError=state_mismatch`);
   }
 
   try {
@@ -57,6 +70,7 @@ export async function GET(req: Request) {
     });
 
     const res = NextResponse.redirect(`${origin}/studio`);
+    res.cookies.delete("commitcv_oauth_state");
     res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
       httpOnly: true,
       sameSite: "lax",

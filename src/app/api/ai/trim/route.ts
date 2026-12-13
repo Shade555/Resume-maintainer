@@ -5,6 +5,7 @@ import {
   enforceHostedRateLimit,
   getLanguageModel,
   parseAIConfigFromHeaders,
+  sanitizeErrorMessage,
 } from "@/lib/ai/provider";
 import { ResumeSchema } from "@/lib/schema/resume";
 
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to condense bullets";
+    const message = sanitizeErrorMessage(err, "Failed to condense bullets");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

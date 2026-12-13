@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sanitizeErrorMessage } from "@/lib/ai/provider";
 import { getGoogleDriveToken } from "@/lib/auth/session";
 import { exportResumeToDocxBytes } from "@/lib/pdf/export-docx";
 import { ResumeSchema } from "@/lib/schema/resume";
@@ -123,8 +124,7 @@ export async function POST(req: Request) {
       url: `https://docs.google.com/document/d/${driveJson.id}/edit`,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to export resume to Google Docs";
+    const message = sanitizeErrorMessage(err, "Failed to export resume to Google Docs");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -7,7 +7,13 @@ export async function GET(
   { params }: { params: Promise<{ username: string }> }
 ) {
   const { username } = await params;
-  const cleanUser = username.replace(/\.pdf$/i, "").toLowerCase();
+  const cleanUser = username
+    .replace(/\.pdf$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "");
+  if (!cleanUser) {
+    return NextResponse.json({ error: "Invalid username." }, { status: 400 });
+  }
   const record = await getResumeRecord(cleanUser, "master");
 
   if (!record || !record.isPublished) {
@@ -41,6 +47,7 @@ export async function GET(
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `inline; filename="${cleanUser}-resume.pdf"`,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "public, max-age=60, s-maxage=300",
     },
   });

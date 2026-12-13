@@ -1,7 +1,13 @@
 import { generateText } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getLanguageModel, parseAIConfigFromHeaders } from "@/lib/ai/provider";
+import {
+  enforceHostedRateLimit,
+  getLanguageModel,
+  parseAIConfigFromHeaders,
+  sanitizeErrorMessage,
+  validateLocalModelBaseUrl,
+} from "@/lib/ai/provider";
 
 const BodySchema = z.object({
   mode: z.enum(["hosted", "byok", "local"]),
@@ -15,6 +21,19 @@ export async function POST(req: Request) {
   try {
     const body = BodySchema.parse(await req.json());
     const config = parseAIConfigFromHeaders(req.headers, body);
+
+    const rate = enforceHostedRateLimit(req, config, "hosted-ai-probe", 15);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Hosted probe rate limit reached." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
+    }
+
+    if (config.mode === "local" && config.baseURL) {
+      config.baseURL = validateLocalModelBaseUrl(config.baseURL);
+    }
+
     const resolved = getLanguageModel(config);
 
     if (!resolved.model) {
@@ -38,7 +57,7 @@ export async function POST(req: Request) {
       sample: res.text.trim(),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Connection failed";
+    const message = sanitizeErrorMessage(err, "Connection failed");
     return NextResponse.json(
       {
         ok: false,

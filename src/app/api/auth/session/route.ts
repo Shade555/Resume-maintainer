@@ -32,6 +32,15 @@ const DemoSignInSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
+    const oauthEnabled = Boolean(
+      process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+    );
+    if (oauthEnabled && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Demo handle claiming is disabled when GitHub OAuth is active. Please sign in with GitHub." },
+        { status: 403 }
+      );
+    }
     const { username } = DemoSignInSchema.parse(await req.json());
     const clean = username.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
     if (!clean) {
@@ -43,6 +52,7 @@ export async function POST(req: Request) {
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 7 * 24 * 60 * 60,
     });

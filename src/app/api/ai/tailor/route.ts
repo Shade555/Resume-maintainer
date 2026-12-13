@@ -5,6 +5,7 @@ import {
   enforceHostedRateLimit,
   getLanguageModel,
   parseAIConfigFromHeaders,
+  sanitizeErrorMessage,
 } from "@/lib/ai/provider";
 import { ResumeSchema } from "@/lib/schema/resume";
 
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ analysis, meta });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to tailor resume";
+    const message = sanitizeErrorMessage(err, "Failed to tailor resume");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

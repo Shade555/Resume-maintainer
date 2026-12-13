@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { getLanguageModel, parseAIConfigFromHeaders } from "@/lib/ai/provider";
+import { getLanguageModel, parseAIConfigFromHeaders, sanitizeErrorMessage } from "@/lib/ai/provider";
 import { parseLinkedInExportZip, parseLinkedInPdfText } from "@/lib/ingest/linkedin";
 import { extractTextFromPdfServer } from "@/lib/pdf/server-pdf";
+
+const MAX_INGEST_BYTES = 12 * 1024 * 1024;
 
 export async function POST(req: Request) {
   try {
@@ -23,6 +25,9 @@ export async function POST(req: Request) {
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Please attach a LinkedIn .pdf or .zip file" }, { status: 400 });
     }
+    if (file.size > MAX_INGEST_BYTES) {
+      return NextResponse.json({ error: "Uploaded file exceeds 12 MB limit." }, { status: 413 });
+    }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     const fileName = file.name.toLowerCase();
@@ -43,7 +48,7 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to parse LinkedIn file";
+    const message = sanitizeErrorMessage(err, "Failed to parse LinkedIn file");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

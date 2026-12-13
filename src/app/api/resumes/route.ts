@@ -11,10 +11,10 @@ import { ResumeSchema } from "@/lib/schema/resume";
 
 const SaveBodySchema = z.object({
   username: z.string().min(1).max(80).optional(),
-  slug: z.string().min(1).max(80).default("master"),
+  slug: z.string().min(1).max(64).regex(/^[a-z0-9-]+$/i).default("master"),
   title: z.string().min(1).max(120).optional(),
   resume: ResumeSchema,
-  pdfBase64: z.string().optional().nullable(),
+  pdfBase64: z.string().max(3_000_000).optional().nullable(),
   isPublished: z.boolean().default(true),
 });
 
@@ -37,6 +37,16 @@ export async function POST(req: Request) {
   try {
     const body = SaveBodySchema.parse(await req.json());
     const session = await getCurrentSession();
+    const oauthEnabled = Boolean(
+      process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+    );
+    if (oauthEnabled && process.env.NODE_ENV === "production" && !session) {
+      return NextResponse.json(
+        { error: "Please sign in with GitHub to publish or save cloud resumes." },
+        { status: 401 }
+      );
+    }
+
     const username =
       session?.username || body.username || body.resume.basics.github || "local-developer";
 

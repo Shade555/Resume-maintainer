@@ -12,9 +12,14 @@ export interface UserSession {
 
 const COOKIE_NAME = "commitcv_session";
 export const GOOGLE_DRIVE_COOKIE_NAME = "commitcv_google_drive";
+const EPHEMERAL_FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || "commitcv-local-session-secret-change-in-prod";
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && !configured.includes("replace-with-")) return configured;
+  return process.env.NODE_ENV === "production"
+    ? EPHEMERAL_FALLBACK_SESSION_SECRET
+    : "commitcv-local-session-secret-dev-only";
 }
 
 function signPayload(payloadB64: string): string {

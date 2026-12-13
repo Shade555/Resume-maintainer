@@ -175,8 +175,16 @@ export function getLanguageModel(config: ResolvedAIRequestConfig): LanguageModel
  * AES-256-GCM encryption helpers for users who explicitly opt into storing
  * a BYOK key for scheduled cloud auto-sync. Never called for ephemeral mode.
  */
+const EPHEMERAL_FALLBACK_ENC_SECRET = crypto.randomBytes(32).toString("hex");
+
 function getAesKey(): Buffer {
-  const secret = process.env.ENCRYPTION_SECRET || "commitcv-dev-only-secret-change-in-prod";
+  const configured = process.env.ENCRYPTION_SECRET?.trim();
+  const secret =
+    configured && !configured.includes("replace-with-")
+      ? configured
+      : process.env.NODE_ENV === "production"
+        ? EPHEMERAL_FALLBACK_ENC_SECRET
+        : "commitcv-dev-only-secret-change-in-prod";
   return crypto.createHash("sha256").update(secret).digest();
 }
 
@@ -249,4 +257,41 @@ export function enforceHostedRateLimit(
     return { allowed: false, retryAfterSec };
   }
   return { allowed: true, remaining: result.remaining };
+}
+
+/**
+ * Redacts API keys or OAuth bearer tokens from upstream error messages before returning HTTP JSON.
+ */
+export function sanitizeErrorMessage(err: unknown, fallback = "Request failed"): string {
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : fallback;
+  return raw
+    .replace(/\b(sk-[a-zA-Z0-9_-]{12,}|gsk_[a-zA-Z0-9_-]{12,}|AIza[a-zA-Z0-9_-]{16,}|gh[pousr]_[a-zA-Z0-9]{16,}|ya29\.[a-zA-Z0-9._-]{16,})\b/g, "[REDACTED_KEY]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]{12,}/gi, "$1[REDACTED]");
+}
+
+/**
+ * Validates user-supplied OpenAI-compatible baseURLs to block SSRF against cloud metadata services.
+ */
+export function validateLocalModelBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid Base URL format. Use e.g. http://localhost:11434/v1");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// or https:// URLs are allowed for local AI endpoints.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "169.254.169.254" ||
+    host.startsWith("169.254.") ||
+    host === "100.100.100.200" ||
+    host === "metadata.google.internal" ||
+    host.endsWith(".internal") ||
+    host.startsWith("fe80:")
+  ) {
+    throw new Error("Blocked disallowed metadata/link-local host.");
+  }
+  return rawUrl.replace(/\/+$/, "");
 }

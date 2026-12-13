@@ -5,6 +5,7 @@ import {
   enforceHostedRateLimit,
   getLanguageModel,
   parseAIConfigFromHeaders,
+  sanitizeErrorMessage,
 } from "@/lib/ai/provider";
 import { getCurrentSession } from "@/lib/auth/session";
 import { mineGitHubProfile } from "@/lib/ingest/github";
@@ -57,7 +58,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ resume, digest, meta });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to synthesize resume";
+    const message = sanitizeErrorMessage(err, "Failed to synthesize resume");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

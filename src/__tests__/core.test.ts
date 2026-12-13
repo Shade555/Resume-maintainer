@@ -11,6 +11,8 @@ import {
   encryptSecretAtRest,
   getLanguageModel,
   parseAIConfigFromHeaders,
+  sanitizeErrorMessage,
+  validateLocalModelBaseUrl,
 } from "../lib/ai/provider";
 import { extractDependenciesFromManifest } from "../lib/ingest/github";
 import {
@@ -169,6 +171,19 @@ describe("3-Mode AI Provider Factory, Rate Limiting & AES-256-GCM", () => {
     const encrypted = encryptSecretAtRest(secret);
     expect(encrypted).not.toContain(secret);
     expect(decryptSecretAtRest(encrypted)).toBe(secret);
+
+    const leakedErr = new Error(
+      "Upstream failed with Bearer gsk_real_secret_token_9876543210 and AIzaSyDummyKeyValue1234567890"
+    );
+    const cleanedErr = sanitizeErrorMessage(leakedErr);
+    expect(cleanedErr).not.toContain("gsk_real_secret_token_9876543210");
+    expect(cleanedErr).not.toContain("AIzaSyDummyKeyValue1234567890");
+    expect(cleanedErr).toContain("[REDACTED");
+
+    expect(validateLocalModelBaseUrl("http://localhost:11434/v1")).toBe("http://localhost:11434/v1");
+    expect(() => validateLocalModelBaseUrl("http://169.254.169.254/latest/meta-data")).toThrow();
+    expect(() => validateLocalModelBaseUrl("http://metadata.google.internal")).toThrow();
+    expect(() => validateLocalModelBaseUrl("file:///etc/passwd")).toThrow();
   });
 });
 

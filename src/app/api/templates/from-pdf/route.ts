@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import { sanitizeErrorMessage } from "@/lib/ai/provider";
 import { extractPdfLayoutSpec } from "@/lib/pdf/template-extractor";
+
+const MAX_PDF_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export async function POST(req: Request) {
   try {
@@ -9,6 +12,13 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "Please attach a reference resume .pdf file." },
         { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: "Reference PDF exceeds 10 MB limit." },
+        { status: 413 }
       );
     }
 
@@ -27,8 +37,7 @@ export async function POST(req: Request) {
       typstSource,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to extract layout from reference PDF.";
+    const message = sanitizeErrorMessage(err, "Failed to extract layout from reference PDF.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

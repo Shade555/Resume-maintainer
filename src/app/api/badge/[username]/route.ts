@@ -11,20 +11,30 @@ function formatRelativeAge(isoDate: string): string {
   return `Updated ${days}d ago`;
 }
 
+function escapeXml(raw: string): string {
+  return raw
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ username: string }> }
 ) {
   const { username } = await params;
-  const cleanUser = username.toLowerCase();
-  const record = await getResumeRecord(cleanUser, "master");
+  const cleanUser = username.toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const record = cleanUser ? await getResumeRecord(cleanUser, "master") : null;
 
   const label = "Resume";
-  const value = record ? formatRelativeAge(record.updatedAt) : "Auto-Synced via CommitCV";
+  const rawValue = record ? formatRelativeAge(record.updatedAt) : "Auto-Synced via CommitCV";
+  const value = escapeXml(rawValue);
   const statusColor = record ? "#2563eb" : "#52525b";
 
   const labelWidth = 62;
-  const valueWidth = Math.max(108, value.length * 6.8 + 18);
+  const valueWidth = Math.max(108, rawValue.length * 6.8 + 18);
   const totalWidth = labelWidth + valueWidth;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="${label}: ${value}">
@@ -52,6 +62,7 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "public, max-age=60, s-maxage=120",
     },
   });
