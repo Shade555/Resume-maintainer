@@ -63,8 +63,14 @@ export function TypstPreviewDeck({
   const [compiling, setCompiling] = useState(false);
   const [fitting, setFitting] = useState(false);
   const [exportingDocx, setExportingDocx] = useState(false);
-  const [googleDocsGuideOpen, setGoogleDocsGuideOpen] = useState(false);
-  const [downloadedDocxName, setDownloadedDocxName] = useState<string | null>(null);
+  const [exportingGoogleDocs, setExportingGoogleDocs] = useState(false);
+  const [googleDocsState, setGoogleDocsState] = useState<{
+    kind: "created" | "connect" | "manual";
+    docUrl?: string;
+    authUrl?: string;
+    fileName?: string;
+    clipboardCopied?: boolean;
+  } | null>(null);
   const [cloningTemplate, setCloningTemplate] = useState(false);
   const [templateDragging, setTemplateDragging] = useState(false);
   const [compileMs, setCompileMs] = useState<number | null>(null);
@@ -235,28 +241,68 @@ export function TypstPreviewDeck({
   };
 
   const handleEditInGoogleDocs = async () => {
-    // Open Google Docs synchronously inside click gesture so browsers allow the new tab cleanly
-    window.open("https://docs.google.com/document/create", "_blank", "noopener,noreferrer");
-    setGoogleDocsGuideOpen(true);
+    setExportingGoogleDocs(true);
+    setError(null);
+    setFitNote(null);
 
-    // Copy rich-text HTML to clipboard for instant Ctrl+V fallback
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard && typeof ClipboardItem !== "undefined") {
-        const html = buildResumeClipboardHtml(resume);
-        const plain = xray?.rawText || `${resume.basics.name}\n${resume.basics.summary || ""}`;
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/html": new Blob([html], { type: "text/html" }),
-            "text/plain": new Blob([plain], { type: "text/plain" }),
-          }),
-        ]);
-      }
-    } catch {
-      // Clipboard write may be restricted in headless contexts; .docx download below still succeeds
-    }
+      const returnTo = typeof window !== "undefined" ? window.location.pathname : "/studio";
+      const res = await fetch("/api/export/google-docs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume, returnTo }),
+      });
+      const json = (await res.json()) as {
+        url?: string;
+        name?: string;
+        code?: string;
+        authUrl?: string;
+        error?: string;
+      };
 
-    const fileName = await downloadDocx();
-    if (fileName) setDownloadedDocxName(fileName);
+      if (res.ok && json.url) {
+        playTactileClick("success");
+        setGoogleDocsState({ kind: "created", docUrl: json.url });
+        setFitNote(`Created native Google Doc "${json.name || "Resume"}" in your Drive.`);
+        window.open(json.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+
+      if (res.status === 401 && json.authUrl) {
+        setGoogleDocsState({ kind: "connect", authUrl: json.authUrl });
+        return;
+      }
+
+      // Google OAuth not configured in .env: stay on CommitCV (do NOT open a blank doc!),
+      // copy rich-text HTML to clipboard + download clean .docx + offer Drive Upload / Ctrl+V options
+      let clipboardCopied = false;
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard && typeof ClipboardItem !== "undefined") {
+          const html = buildResumeClipboardHtml(resume);
+          const plain = xray?.rawText || `${resume.basics.name}\n${resume.basics.summary || ""}`;
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([html], { type: "text/html" }),
+              "text/plain": new Blob([plain], { type: "text/plain" }),
+            }),
+          ]);
+          clipboardCopied = true;
+        }
+      } catch {
+        clipboardCopied = false;
+      }
+
+      const fileName = await downloadDocx();
+      setGoogleDocsState({
+        kind: "manual",
+        fileName: fileName ?? undefined,
+        clipboardCopied,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to prepare Google Docs export");
+    } finally {
+      setExportingGoogleDocs(false);
+    }
   };
 
   const handleClonePdfTemplate = async (file: File) => {
@@ -568,11 +614,15 @@ export function TypstPreviewDeck({
             <TactileButton
               size="sm"
               onClick={() => void handleEditInGoogleDocs()}
-              disabled={exportingDocx}
-              title="Download editable .docx + copy formatted resume and open Google Docs"
+              disabled={exportingDocx || exportingGoogleDocs}
+              title="Convert & open directly in Google Docs (via Google Drive OAuth if connected, or Drive import/clipboard)"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-blue-400" />
-              <span>Edit in Google Docs</span>
+              {exportingGoogleDocs ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5 text-blue-400" />
+              )}
+              <span>{exportingGoogleDocs ? "Exporting..." : "Edit in Google Docs"}</span>
             </TactileButton>
 
             <TactileButton
@@ -610,24 +660,80 @@ export function TypstPreviewDeck({
           </div>
         )}
 
-        {googleDocsGuideOpen && (
-          <div className="drawer-unfold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35 px-3.5 py-2.5 text-xs text-sky-100">
-            <div className="space-y-0.5">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                Google Docs Import Ready
+        {googleDocsState && (
+          <div className="drawer-unfold flex flex-col gap-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35 px-3.5 py-2.5 text-xs text-sky-100">
+            {googleDocsState.kind === "created" && googleDocsState.docUrl && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    Native Google Doc Created on Your Drive
+                  </div>
+                  <p className="text-[11px] text-zinc-300">
+                    Your resume was converted from <code className="font-mono">.docx</code> into an editable Google Doc with native headings, borders, and tabs.
+                  </p>
+                </div>
+                <a
+                  href={googleDocsState.docUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="skeuo-btn skeuo-btn-emerald shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px]"
+                >
+                  Open Populated Doc ↗
+                </a>
               </div>
-              <p className="text-[11px] text-zinc-300 leading-relaxed">
-                Downloaded <code className="font-mono text-sky-200">{downloadedDocxName || "resume.docx"}</code> &amp; copied formatted resume to clipboard. In Google Docs: click <span className="font-semibold text-white">File → Open → Upload</span> (best fidelity for right-aligned dates &amp; rules), or press <span className="font-mono text-amber-200">Ctrl+V / Cmd+V</span>.
-              </p>
-            </div>
-            <a
-              href="https://docs.google.com/document/create"
-              target="_blank"
-              rel="noreferrer"
-              className="skeuo-btn shrink-0 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-sky-300 border-sky-400/40"
-            >
-              Open Docs ↗
-            </a>
+            )}
+
+            {googleDocsState.kind === "connect" && googleDocsState.authUrl && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    1-Time Google Drive Connect Required for Direct Open
+                  </div>
+                  <p className="text-[11px] text-zinc-300">
+                    Uses <code className="font-mono text-sky-200">drive.file</code> scope (only accesses docs created by CommitCV) so your resume opens pre-filled in Google Docs.
+                  </p>
+                </div>
+                <a
+                  href={googleDocsState.authUrl}
+                  className="skeuo-btn skeuo-btn-amber shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px]"
+                >
+                  Connect Google Drive →
+                </a>
+              </div>
+            )}
+
+            {googleDocsState.kind === "manual" && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    Google Docs OAuth Not Configured Yet — Use 2-Second Import
+                  </div>
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    Google Docs doesn&apos;t accept unauthenticated external files over URL.{" "}
+                    <code className="font-mono text-sky-200">{googleDocsState.fileName || "resume.docx"}</code> was saved{googleDocsState.clipboardCopied ? " & formatted text copied to clipboard" : ""}.{" "}
+                    <span className="font-semibold text-white">Best formatting:</span> drop the <code className="font-mono">.docx</code> onto Google Drive &amp; open with Google Docs (or open a doc &amp; press <code className="font-mono text-amber-200">Ctrl+V</code>). For 1-click direct opening, set <code className="font-mono text-amber-300">GOOGLE_CLIENT_ID</code> &amp; <code className="font-mono text-amber-300">GOOGLE_CLIENT_SECRET</code> in <code className="font-mono">.env</code>.
+                  </p>
+                </div>
+                <div className="flex flex-wrap sm:flex-col gap-1.5 shrink-0">
+                  <a
+                    href="https://drive.google.com/drive/my-drive"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="skeuo-btn rounded-lg px-2.5 py-1.5 font-mono text-[10px] text-sky-300 border-sky-400/40 text-center"
+                  >
+                    Upload .docx to Drive ↗
+                  </a>
+                  <a
+                    href="https://docs.google.com/document/create"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="skeuo-btn rounded-lg px-2.5 py-1.5 font-mono text-[10px] text-amber-300 border-amber-500/40 text-center"
+                  >
+                    Open Blank &amp; Ctrl+V ↗
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
