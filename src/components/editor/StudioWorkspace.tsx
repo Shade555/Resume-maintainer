@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Copy,
   Eye,
@@ -11,6 +12,7 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Unlock,
   X,
@@ -20,7 +22,7 @@ import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
-import type { Resume, ResumePatch, ResumePatchItem } from "@/lib/schema/resume";
+import type { Highlight, Resume, ResumePatch, ResumePatchItem } from "@/lib/schema/resume";
 import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
@@ -41,6 +43,102 @@ function uint8ToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
+}
+
+function SourceBadge({ source }: { source: Highlight["source"] }) {
+  const styles: Record<Highlight["source"], string> = {
+    github: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+    ai: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    linkedin: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+    manual: "bg-zinc-800 text-zinc-300 border-zinc-700",
+  };
+  const labels: Record<Highlight["source"], string> = {
+    github: "GITHUB",
+    ai: "AI DRAFT",
+    linkedin: "LINKEDIN",
+    manual: "HUMAN",
+  };
+  return (
+    <span className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${styles[source]}`}>
+      {labels[source]}
+    </span>
+  );
+}
+
+function HighlightEditorRow({
+  highlight,
+  onToggleLock,
+  onVerifyAndLock,
+  onChangeText,
+}: {
+  highlight: Highlight;
+  onToggleLock: () => void;
+  onVerifyAndLock: () => void;
+  onChangeText: (text: string) => void;
+}) {
+  const needsReview = Boolean(highlight.needsReview) && !highlight.locked && highlight.source !== "manual";
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pl-8">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <SourceBadge source={highlight.source} />
+          {highlight.evidence && (
+            <span className="truncate max-w-[240px] font-mono text-[10px] text-zinc-500" title={highlight.evidence}>
+              {highlight.evidence}
+            </span>
+          )}
+        </div>
+        {highlight.locked ? (
+          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-emerald-300">
+            <ShieldCheck className="h-2.5 w-2.5" />
+            Verified · Locked
+          </span>
+        ) : needsReview ? (
+          <button
+            type="button"
+            onClick={onVerifyAndLock}
+            className="inline-flex items-center gap-1 rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25 transition-colors"
+            title="Mark this drafted bullet verified and lock against future AI overwrites"
+          >
+            <Check className="h-2.5 w-2.5" />
+            Needs Review · Verify &amp; Lock
+          </button>
+        ) : null}
+      </div>
+
+      <div className="flex items-start gap-2">
+        <button
+          type="button"
+          onClick={onToggleLock}
+          title={
+            highlight.locked
+              ? "Locked: AI sync will never overwrite this bullet"
+              : "Unlocked: AI sync may propose updates to this bullet"
+          }
+          className={`mt-1 shrink-0 rounded-md p-1.5 border transition-all ${
+            highlight.locked
+              ? "bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.3)]"
+              : "bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300"
+          }`}
+        >
+          {highlight.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+        </button>
+        <textarea
+          rows={2}
+          value={highlight.text}
+          onChange={(e) => onChangeText(e.target.value)}
+          className="skeuo-input flex-1 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 leading-relaxed"
+        />
+      </div>
+
+      {highlight.claimWarning && !highlight.locked && (
+        <div className="ml-8 flex items-start gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-200">
+          <AlertTriangle className="h-3 w-3 text-amber-400 shrink-0 mt-0.5" />
+          <span>{highlight.claimWarning}</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function StudioWorkspace() {
@@ -190,19 +288,44 @@ export function StudioWorkspace() {
     ? `[![Resume](${origin}${publishedInfo.badgeUrl})](${origin}${publishedInfo.publicPdfUrl})`
     : "";
 
+  const allHighlights = [
+    ...resume.work.flatMap((w) => w.highlights),
+    ...resume.projects.flatMap((p) => p.highlights),
+  ];
+  const lockedCount = allHighlights.filter((h) => h.locked).length;
+  const pendingReviewCount = allHighlights.filter(
+    (h) => h.needsReview && !h.locked && h.source !== "manual"
+  ).length;
+  const claimWarningCount = allHighlights.filter(
+    (h) => Boolean(h.claimWarning) && !h.locked
+  ).length;
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 sm:px-6 py-6 space-y-5">
       {/* Studio Header Bar */}
       <div className="skeuo-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="led-jewel led-emerald" />
             <h1 className="font-mono text-sm font-bold uppercase tracking-wider text-zinc-100">
-              CommitCV Studio · Canonical Resume Workbench
+              CommitCV Studio · Reviewable Resume Workbench
             </h1>
+            <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+              {lockedCount} Verified/Locked
+            </span>
+            {pendingReviewCount > 0 && (
+              <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                {pendingReviewCount} Needs Review
+              </span>
+            )}
+            {claimWarningCount > 0 && (
+              <span className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-0.5 font-mono text-[10px] text-red-300">
+                {claimWarningCount} Metric Check
+              </span>
+            )}
           </div>
           <p className="text-xs text-zinc-400">
-            Lock handcrafted bullets with the latch switch. AI syncs only touch unlocked entries.
+            Verify code-mined drafts, add real metrics, and engage the lock latch so AI syncs never overwrite human-reviewed claims.
           </p>
         </div>
 
@@ -289,38 +412,95 @@ export function StudioWorkspace() {
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {patch.items.map((item) => (
-                <div key={item.id} className="skeuo-well rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-zinc-100">{item.title}</span>
-                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-300">
-                      {item.section} · {item.action}
-                    </span>
+              {patch.items.map((item) => {
+                const targetProject =
+                  item.section === "projects" && item.targetId
+                    ? resume.projects.find((p) => p.id === item.targetId)
+                    : undefined;
+                const targetWork =
+                  item.section === "work" && item.targetId
+                    ? resume.work.find((w) => w.id === item.targetId)
+                    : undefined;
+                const replacedHighlights =
+                  targetProject?.highlights.filter((h) => !h.locked) ??
+                  targetWork?.highlights.filter((h) => !h.locked) ??
+                  [];
+                return (
+                  <div key={item.id} className="skeuo-well rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-zinc-100">{item.title}</span>
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                        {item.section} · {item.action}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400">{item.reason}</p>
+
+                    {/* Concrete Before / After Diff Lines */}
+                    <div className="rounded-lg bg-black/50 border border-zinc-800/90 p-2 font-mono text-[10px] space-y-1">
+                      {replacedHighlights.map((oldH) => (
+                        <div key={oldH.id} className="text-red-300/90 leading-snug">
+                          - {oldH.text}
+                        </div>
+                      ))}
+                      {item.newProject && (
+                        <>
+                          <div className="text-emerald-300 font-semibold">
+                            + Project: {item.newProject.name} [{item.newProject.techStack.join(", ")}]
+                          </div>
+                          {item.newProject.highlights.map((nh) => (
+                            <div key={nh.id} className="text-emerald-300/90 leading-snug">
+                              + {nh.text}
+                            </div>
+                          ))}
+                        </>
+                      )}
+                      {item.newHighlights?.map((nh) => (
+                        <div key={nh.id} className="space-y-0.5">
+                          <div className="text-emerald-300/90 leading-snug">+ {nh.text}</div>
+                          {nh.claimWarning && (
+                            <div className="text-amber-300">! {nh.claimWarning}</div>
+                          )}
+                        </div>
+                      ))}
+                      {item.newSkillKeywords && (
+                        <div className="text-emerald-300/90">
+                          + {item.newSkillKeywords.category}: {item.newSkillKeywords.keywords.join(", ")}
+                        </div>
+                      )}
+                      {item.updatedSummary && (
+                        <>
+                          {resume.basics.summary && (
+                            <div className="text-red-300/90 leading-snug">- {resume.basics.summary}</div>
+                          )}
+                          <div className="text-emerald-300/90 leading-snug">+ {item.updatedSummary}</div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <TactileButton
+                        size="sm"
+                        variant="emerald"
+                        onClick={() => applyPatchItem(item)}
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>Merge Patch</span>
+                      </TactileButton>
+                      <TactileButton
+                        size="sm"
+                        onClick={() =>
+                          setPatch({
+                            ...patch,
+                            items: patch.items.filter((i) => i.id !== item.id),
+                          })
+                        }
+                      >
+                        Dismiss
+                      </TactileButton>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-zinc-400">{item.reason}</p>
-                  <div className="flex items-center gap-2 pt-1">
-                    <TactileButton
-                      size="sm"
-                      variant="emerald"
-                      onClick={() => applyPatchItem(item)}
-                    >
-                      <Check className="h-3 w-3" />
-                      <span>Merge Patch</span>
-                    </TactileButton>
-                    <TactileButton
-                      size="sm"
-                      onClick={() =>
-                        setPatch({
-                          ...patch,
-                          items: patch.items.filter((i) => i.id !== item.id),
-                        })
-                      }
-                    >
-                      Dismiss
-                    </TactileButton>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -522,46 +702,52 @@ export function StudioWorkspace() {
                         />
                       </div>
 
-                      {/* Bullet Lock Latches */}
-                      <div className="space-y-2 pt-1">
+                      {/* Bullet Provenance & Lock Latches */}
+                      <div className="space-y-3 pt-1">
                         {job.highlights.map((h, hIdx) => (
-                          <div key={h.id} className="flex items-start gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                playTactileClick("latch");
-                                const work = [...resume.work];
-                                const highlights = [...job.highlights];
-                                highlights[hIdx] = { ...h, locked: !h.locked };
-                                work[jobIdx] = { ...job, highlights };
-                                updateResume({ ...resume, work });
-                              }}
-                              title={
-                                h.locked
-                                  ? "Locked: AI sync will never overwrite this bullet"
-                                  : "Unlocked: AI sync may refine this bullet"
-                              }
-                              className={`mt-1 shrink-0 rounded-md p-1.5 border transition-all ${
-                                h.locked
-                                  ? "bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.3)]"
-                                  : "bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300"
-                              }`}
-                            >
-                              {h.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
-                            </button>
-                            <textarea
-                              rows={2}
-                              value={h.text}
-                              onChange={(e) => {
-                                const work = [...resume.work];
-                                const highlights = [...job.highlights];
-                                highlights[hIdx] = { ...h, text: e.target.value, source: "manual" };
-                                work[jobIdx] = { ...job, highlights };
-                                updateResume({ ...resume, work });
-                              }}
-                              className="skeuo-input flex-1 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 leading-relaxed"
-                            />
-                          </div>
+                          <HighlightEditorRow
+                            key={h.id}
+                            highlight={h}
+                            onToggleLock={() => {
+                              playTactileClick("latch");
+                              const work = [...resume.work];
+                              const highlights = [...job.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                locked: !h.locked,
+                                ...(!h.locked ? { needsReview: false } : {}),
+                              };
+                              work[jobIdx] = { ...job, highlights };
+                              updateResume({ ...resume, work });
+                            }}
+                            onVerifyAndLock={() => {
+                              playTactileClick("success");
+                              const work = [...resume.work];
+                              const highlights = [...job.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                locked: true,
+                                needsReview: false,
+                                claimWarning: undefined,
+                              };
+                              work[jobIdx] = { ...job, highlights };
+                              updateResume({ ...resume, work });
+                            }}
+                            onChangeText={(text) => {
+                              const work = [...resume.work];
+                              const highlights = [...job.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                text,
+                                source: "manual",
+                                evidence: "Human-edited",
+                                needsReview: false,
+                                claimWarning: undefined,
+                              };
+                              work[jobIdx] = { ...job, highlights };
+                              updateResume({ ...resume, work });
+                            }}
+                          />
                         ))}
                         <button
                           type="button"
@@ -696,45 +882,51 @@ export function StudioWorkspace() {
                         placeholder="Tech stack (comma-separated)"
                       />
 
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         {proj.highlights.map((h, hIdx) => (
-                          <div key={h.id} className="flex items-start gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                playTactileClick("latch");
-                                const projects = [...resume.projects];
-                                const highlights = [...proj.highlights];
-                                highlights[hIdx] = { ...h, locked: !h.locked };
-                                projects[pIdx] = { ...proj, highlights };
-                                updateResume({ ...resume, projects });
-                              }}
-                              title={
-                                h.locked
-                                  ? "Locked: AI sync will never overwrite"
-                                  : "Unlocked: AI sync may improve"
-                              }
-                              className={`mt-1 shrink-0 rounded-md p-1.5 border transition-all ${
-                                h.locked
-                                  ? "bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.3)]"
-                                  : "bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300"
-                              }`}
-                            >
-                              {h.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
-                            </button>
-                            <textarea
-                              rows={2}
-                              value={h.text}
-                              onChange={(e) => {
-                                const projects = [...resume.projects];
-                                const highlights = [...proj.highlights];
-                                highlights[hIdx] = { ...h, text: e.target.value, source: "manual" };
-                                projects[pIdx] = { ...proj, highlights };
-                                updateResume({ ...resume, projects });
-                              }}
-                              className="skeuo-input flex-1 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200"
-                            />
-                          </div>
+                          <HighlightEditorRow
+                            key={h.id}
+                            highlight={h}
+                            onToggleLock={() => {
+                              playTactileClick("latch");
+                              const projects = [...resume.projects];
+                              const highlights = [...proj.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                locked: !h.locked,
+                                ...(!h.locked ? { needsReview: false } : {}),
+                              };
+                              projects[pIdx] = { ...proj, highlights };
+                              updateResume({ ...resume, projects });
+                            }}
+                            onVerifyAndLock={() => {
+                              playTactileClick("success");
+                              const projects = [...resume.projects];
+                              const highlights = [...proj.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                locked: true,
+                                needsReview: false,
+                                claimWarning: undefined,
+                              };
+                              projects[pIdx] = { ...proj, highlights };
+                              updateResume({ ...resume, projects });
+                            }}
+                            onChangeText={(text) => {
+                              const projects = [...resume.projects];
+                              const highlights = [...proj.highlights];
+                              highlights[hIdx] = {
+                                ...h,
+                                text,
+                                source: "manual",
+                                evidence: "Human-edited",
+                                needsReview: false,
+                                claimWarning: undefined,
+                              };
+                              projects[pIdx] = { ...proj, highlights };
+                              updateResume({ ...resume, projects });
+                            }}
+                          />
                         ))}
                       </div>
                     </div>

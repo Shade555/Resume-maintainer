@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
+  auditGeneratedResumeClaims,
   deterministicSynthesizeFromGitHub,
   diffAndProposeUpdates,
   tailorForJobDescription,
@@ -28,6 +29,7 @@ import {
   normalizeProjectStack,
 } from "../lib/ingest/normalize-skills";
 import { DEFAULT_RESUME } from "../lib/schema/default-resume";
+import { SYNTHETIC_PERSONAS } from "../lib/schema/examples";
 import { ResumeSchema } from "../lib/schema/resume";
 
 describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
@@ -313,5 +315,38 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
     });
     expect(tailored.analysis.matchScore).toBeGreaterThan(50);
     expect(tailored.analysis.matchedKeywords.length).toBeGreaterThan(0);
+
+    // Claim guard & provenance checks
+    expect(synth.projects[0]?.highlights[0]?.needsReview).toBe(true);
+    expect(synth.projects[0]?.highlights[0]?.evidence).toContain("octocat/turbo-compiler");
+
+    const hallucinated = {
+      ...synth,
+      projects: [
+        {
+          ...synth.projects[0]!,
+          highlights: [
+            {
+              id: "fake-metric",
+              text: "Improved compiler throughput by 47% across 50k users.",
+              source: "ai" as const,
+              locked: false,
+            },
+          ],
+        },
+      ],
+    };
+    const audited = auditGeneratedResumeClaims(hallucinated, digest);
+    expect(audited.projects[0]?.highlights[0]?.claimWarning).toContain("47%");
+    expect(audited.projects[0]?.highlights[0]?.needsReview).toBe(true);
+
+    // Validate all 5 before/after synthetic personas
+    expect(SYNTHETIC_PERSONAS).toHaveLength(5);
+    for (const persona of SYNTHETIC_PERSONAS) {
+      const parsed = ResumeSchema.parse(persona.resume);
+      const tex = exportResumeToLatex(parsed);
+      expect(tex).toContain(parsed.basics.name);
+      expect(persona.diffLines.length).toBeGreaterThanOrEqual(2);
+    }
   });
 });

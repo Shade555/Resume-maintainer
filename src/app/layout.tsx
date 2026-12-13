@@ -20,11 +20,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
   title: `${appName} — CI/CD for Your Career`,
   description:
-    "Auto-sync GitHub activity & LinkedIn exports into an ATS-proof 1-page PDF via Typst WASM & automated Pull Requests.",
+    "Auto-sync GitHub activity & LinkedIn exports into a parse-safe 1-page PDF via Typst WASM, reviewable diffs & X-Ray compatibility checks.",
   openGraph: {
     title: `${appName} — CI/CD for Your Career`,
     description:
-      "Turn GitHub repos, manifests & merged PRs into a verified 1-page ATS PDF in <100ms via Typst WASM.",
+      "Turn GitHub repos, manifests & merged PRs into reviewable resume diffs and a parse-safe 1-page PDF in <100ms via Typst WASM.",
     type: "website",
     siteName: appName,
   },
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${appName} — CI/CD for Your Career`,
     description:
-      "Turn GitHub repos, manifests & merged PRs into a verified 1-page ATS PDF in <100ms via Typst WASM.",
+      "Turn GitHub repos, manifests & merged PRs into reviewable resume diffs and a parse-safe 1-page PDF in <100ms via Typst WASM.",
   },
 };
 

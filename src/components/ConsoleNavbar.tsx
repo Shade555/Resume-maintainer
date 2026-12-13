@@ -3,7 +3,17 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Cpu, FileCode2, GitBranch, Settings, Sliders, Star, Volume2, VolumeX } from "lucide-react";
+import {
+  Cpu,
+  FileCode2,
+  FolderGit2,
+  GitBranch,
+  Settings,
+  Sliders,
+  Star,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { loadClientAISettings } from "@/lib/ui/client-store";
 import { isSoundEnabled, playTactileClick, setSoundEnabled } from "@/lib/ui/sound";
 
@@ -18,13 +28,36 @@ export function ConsoleNavbar() {
   const pathname = usePathname();
   const [soundOn, setSoundOn] = useState(true);
   const [aiMode, setAiMode] = useState<"hosted" | "byok" | "local">("hosted");
+  const [authStatus, setAuthStatus] = useState<{
+    authenticated: boolean;
+    oauthEnabled: boolean;
+    username?: string;
+  } | null>(null);
 
   useEffect(() => {
     setSoundOn(isSoundEnabled());
     const syncMode = () => setAiMode(loadClientAISettings().mode);
     syncMode();
     window.addEventListener("commitcv:ai-updated", syncMode);
-    return () => window.removeEventListener("commitcv:ai-updated", syncMode);
+
+    let cancelled = false;
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { authenticated?: boolean; oauthEnabled?: boolean; user?: { username: string } | null } | null) => {
+        if (!cancelled && data) {
+          setAuthStatus({
+            authenticated: Boolean(data.authenticated),
+            oauthEnabled: Boolean(data.oauthEnabled),
+            username: data.user?.username,
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("commitcv:ai-updated", syncMode);
+    };
   }, [pathname]);
 
   const toggleSound = () => {
@@ -90,6 +123,28 @@ export function ConsoleNavbar() {
 
         {/* Right Telemetry & Switches */}
         <div className="flex items-center gap-2">
+          {authStatus?.authenticated && authStatus.username ? (
+            <Link
+              href="/settings"
+              onClick={() => playTactileClick("press")}
+              className="skeuo-well hidden lg:flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-emerald-300 border border-emerald-500/30 hover:border-emerald-400/60"
+              title="Signed in via GitHub workspace"
+            >
+              <FolderGit2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>@{authStatus.username}</span>
+            </Link>
+          ) : authStatus?.oauthEnabled ? (
+            <a
+              href="/api/auth/github"
+              onClick={() => playTactileClick("press")}
+              className="skeuo-btn hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-zinc-200"
+              title="Connect your GitHub account via OAuth"
+            >
+              <FolderGit2 className="h-3.5 w-3.5 text-amber-400" />
+              <span>Connect GitHub</span>
+            </a>
+          ) : null}
+
           <Link
             href="/settings"
             onClick={() => playTactileClick("press")}

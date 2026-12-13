@@ -335,14 +335,17 @@ export function TypstPreviewDeck({
             </div>
 
             {xray && (
-              <div className="skeuo-well hidden sm:flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]">
+              <div
+                className="skeuo-well hidden sm:flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]"
+                title="6 deterministic PDF.js text-layer compatibility checks"
+              >
                 <span
                   className={`led-jewel !h-2 !w-2 ${
                     atsPassedCount === atsTotalCount ? "led-emerald" : "led-amber"
                   }`}
                 />
                 <span className="text-zinc-300">
-                  ATS {atsPassedCount}/{atsTotalCount}
+                  X-Ray {atsPassedCount}/{atsTotalCount}
                 </span>
               </div>
             )}
@@ -393,7 +396,7 @@ export function TypstPreviewDeck({
                 }`}
               >
                 <ScanLine className="h-3.5 w-3.5" />
-                <span>ATS X-Ray</span>
+                <span>X-Ray Checks</span>
               </button>
             </div>
 
@@ -807,7 +810,15 @@ export function TypstPreviewDeck({
               <div className="xray-scanline h-0.5 w-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_14px_#f59e0b]" />
             </div>
 
-            {/* 5-Point ATS Telemetry Cards */}
+            {/* X-Ray Compatibility Scope Disclosure */}
+            <div className="skeuo-well rounded-xl border-amber-500/25 px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+              <span className="font-mono font-bold uppercase text-amber-300 mr-1.5">
+                X-Ray Scope:
+              </span>
+              Inspects the actual compiled PDF text stream via PDF.js for linear reading order, contact survival, Unicode integrity, section headers, and date consistency. Proprietary employer ATS parsers vary, and code-mined bullets should always be reviewed for impact accuracy before applying.
+            </div>
+
+            {/* 6-Point X-Ray Compatibility Telemetry Cards */}
             {xray && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {xray.checks.map((chk) => (
@@ -864,7 +875,7 @@ export function TypstPreviewDeck({
             {/* Exact Plain-Text Stream Extracted from Compiled PDF */}
             <div className="skeuo-panel rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                <span>RAW PDF TEXT LAYER (WHAT GREENHOUSE / WORKDAY SEES)</span>
+                <span>EXTRACTED PDF.JS TEXT STREAM (6 X-RAY COMPATIBILITY CHECKS)</span>
                 <span>
                   {xray?.wordCount ?? 0} words · {xray?.characterCount ?? 0} chars
                 </span>

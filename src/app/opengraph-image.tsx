@@ -117,7 +117,7 @@ export default function OpenGraphImage() {
               marginTop: "6px",
             }}
           >
-            Auto-sync GitHub activity &amp; LinkedIn exports into an ATS-verified 1-page PDF via Typst WebAssembly &amp; weekly Pull Requests.
+            Auto-sync GitHub activity &amp; LinkedIn exports into a parse-safe 1-page PDF via reviewable PRs &amp; X-Ray compatibility checks.
           </div>
         </div>
 
@@ -125,7 +125,7 @@ export default function OpenGraphImage() {
         <div style={{ display: "flex", gap: "16px" }}>
           {[
             "Sub-100ms Typst WASM",
-            "ATS Text-Layer X-Ray",
+            "6-Check X-Ray Compatibility",
             "Hosted · BYOK · Local Ollama",
             "Auto-PR GitHub Action",
           ].map((label) => (

@@ -136,7 +136,7 @@ export default function TailorPage() {
             </h1>
           </div>
           <p className="text-xs text-zinc-400">
-            Re-ranks projects, optimizes unlocked bullets, and verifies JD keywords in the compiled PDF text layer without modifying <code className="font-mono text-zinc-200">master</code>.
+            Re-ranks projects, optimizes unlocked bullets, and checks JD keyword overlap in the compiled PDF text stream without modifying <code className="font-mono text-zinc-200">master</code>.
           </p>
         </div>
 

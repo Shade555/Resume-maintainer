@@ -8,6 +8,9 @@ export const HighlightSchema = z.object({
   text: z.string().min(1),
   source: HighlightSourceSchema.default("manual"),
   locked: z.boolean().default(false),
+  evidence: z.string().optional(),
+  needsReview: z.boolean().optional(),
+  claimWarning: z.string().optional(),
 });
 export type Highlight = z.infer<typeof HighlightSchema>;
 

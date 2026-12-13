@@ -180,8 +180,9 @@ export async function renderPdfBytesToCanvases(
 }
 
 /**
- * Inspects the actual compiled PDF bytes with PDF.js to verify what an ATS parser
- * (Greenhouse, Lever, Workday) reads from the text layer against 2026 ATS standards.
+ * Inspects the actual compiled PDF bytes with PDF.js to verify text-layer
+ * compatibility (reading order, contact extraction, standard headers, Unicode glyphs,
+ * consistent dates, and 1-page limit) alongside optional JD keyword overlap.
  */
 export async function runAtsXrayAnalysis(
   pdfBytes: Uint8Array,
@@ -329,9 +330,9 @@ export async function runAtsXrayAnalysis(
     },
     {
       id: "section-headers",
-      label: "Standard ATS Headings",
+      label: "Standard Section Headings",
       passed: sectionsFound.length === expectedSections.length,
-      detail: `${sectionsFound.length}/${expectedSections.length} standard ATS section headings detected.`,
+      detail: `${sectionsFound.length}/${expectedSections.length} standard section headings detected in PDF text stream.`,
     },
     {
       id: "font-encoding",

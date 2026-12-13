@@ -69,6 +69,13 @@ function coerceResumeLikePayload(raw: unknown): unknown {
                 ? rec.source
                 : defaultSource,
             locked: Boolean(rec.locked),
+            ...(typeof rec.evidence === "string" && rec.evidence.trim()
+              ? { evidence: rec.evidence.trim() }
+              : {}),
+            ...(typeof rec.needsReview === "boolean" ? { needsReview: rec.needsReview } : {}),
+            ...(typeof rec.claimWarning === "string" && rec.claimWarning.trim()
+              ? { claimWarning: rec.claimWarning.trim() }
+              : {}),
           };
         }
         return null;
@@ -288,8 +295,8 @@ export async function generateStructuredObject<T>({
   }
 }
 
-const RESUME_WRITER_SYSTEM = `You are an expert Staff Engineering Career Coach and ATS Resume Architect.
-Convert raw GitHub engineering artifacts (and optional LinkedIn/existing resume data) into an executive-ready, ATS-friendly JSON resume structured cleanly across all core resume sections.
+const RESUME_WRITER_SYSTEM = `You are an expert Staff Engineering Career Coach and Technical Resume Architect.
+Convert raw GitHub engineering artifacts (and optional LinkedIn/existing resume data) into an honest, parse-safe JSON resume structured cleanly across all core resume sections.
 
 STRICT RULES:
 1. Synthesize a crisp 2-3 sentence basics.summary in standard telegraphic resume voice (NEVER use third-person pronouns like "He builds", "She develops", or repeat the person's full name at the start — write e.g. "Computer Engineering student specializing in Data Science, AI/ML, and full-stack development..."). Ground strictly in the developer's real repos, bio, and stack; zero fluff words ("passionate", "hardworking", "rockstar").
@@ -297,11 +304,90 @@ STRICT RULES:
    - "name": clean project name
    - "subtitle": crisp 3-6 word descriptor (e.g., "AI-Powered Gamified Mock Interview Platform")
    - "techStack": ONLY clean human-readable technology names (e.g., "Next.js", "TypeScript", "Supabase", "Groq API", "Three.js") — NEVER raw npm helper packages like "clsx", "lucide-react", "@dnd-kit/core", or "postcss".
-   - "highlights": 2-3 cohesive XYZ-style bullets focusing on system architecture, capabilities built, and technical impact — NEVER paste raw git commit messages (like "Initial commit" or "Updated home.jsx") or leading markdown bullet symbols.
+   - "highlights": 2-3 cohesive bullets focusing on system architecture, capabilities built, and technical scope — NEVER paste raw git commit messages (like "Initial commit" or "Updated home.jsx") or leading markdown bullet symbols.
 3. Preserve all work experience, education, leadership, and achievements/certifications provided in the seed, and extract any organization/community leadership from digest.organizations if not already present.
-4. NEVER invent degrees, employers, certifications, percentages (like "30%"), latency numbers, or user/session counts (like "100 concurrent") that do not explicitly appear in the input JSON.
+4. NEVER invent degrees, employers, seniority titles ("Senior", "Staff", "Principal", "Lead" unless explicitly present in linkedinSeed), percentages (like "30%"), latency numbers, or user/session counts (like "100 concurrent") that do not explicitly appear in the input JSON.
 5. Group skills cleanly under: "Programming Languages", "Artificial Intelligence & Data Science", "Frameworks & Libraries", "Databases & Backend", "Cloud, DevOps & Developer Tools".
 6. Output plain English strings only (no LaTeX or Typst syntax inside JSON fields).`;
+
+function extractNumericClaims(text: string): string[] {
+  const matches = text.match(/\b\d+(?:\.\d+)?(?:\s*%|\s*x\b|\s*(?:ms|sec|s\b|rps|qps|k\b|m\b|users?|clients?|requests?|concurrent))/gi);
+  return matches ? Array.from(new Set(matches.map((m) => m.trim()))) : [];
+}
+
+/**
+ * Grounds AI/GitHub-synthesized bullets with explicit repository evidence citations
+ * and flags any quantitative claims not found in the raw GitHub/LinkedIn source text.
+ */
+export function auditGeneratedResumeClaims(
+  resume: Resume,
+  githubDigest: GitHubDigest,
+  linkedinSeed?: Partial<Resume>
+): Resume {
+  const sourceBlob = JSON.stringify({
+    digest: githubDigest,
+    seed: linkedinSeed ?? null,
+  }).toLowerCase();
+
+  const repoLookup = new Map(
+    githubDigest.repos.map((r) => [r.name.toLowerCase(), r])
+  );
+
+  const auditHighlight = (h: Highlight, fallbackEvidence?: string): Highlight => {
+    if (h.locked || h.source === "manual") {
+      return {
+        ...h,
+        evidence: h.evidence || (h.locked ? "Locked by human review" : "Human-edited"),
+        needsReview: false,
+        claimWarning: undefined,
+      };
+    }
+
+    const numericClaims = extractNumericClaims(h.text);
+    const ungrounded = numericClaims.filter((claim) => {
+      const digitsOnly = claim.match(/\d+(?:\.\d+)?/)?.[0] ?? claim;
+      return !sourceBlob.includes(claim.toLowerCase()) && !sourceBlob.includes(digitsOnly);
+    });
+
+    const isSeedLinkedIn = h.source === "linkedin";
+    return {
+      ...h,
+      evidence:
+        h.evidence ||
+        fallbackEvidence ||
+        (isSeedLinkedIn ? "Imported from LinkedIn / existing resume" : "Drafted from GitHub signals"),
+      needsReview: isSeedLinkedIn ? Boolean(h.needsReview) : true,
+      ...(ungrounded.length > 0
+        ? {
+            claimWarning: `Unverified metric (${ungrounded.join(", ")}) not found in GitHub/LinkedIn source — replace with real numbers before applying.`,
+          }
+        : {}),
+    };
+  };
+
+  return {
+    ...resume,
+    projects: resume.projects.map((proj) => {
+      const matchedRepo =
+        repoLookup.get(proj.name.toLowerCase()) ||
+        githubDigest.repos.find((r) => r.fullName.toLowerCase() === proj.repoFullName?.toLowerCase());
+      const evidenceTag = matchedRepo
+        ? `repo: ${matchedRepo.fullName}${matchedRepo.stars > 0 ? ` · ${matchedRepo.stars}★` : ""}${matchedRepo.latestRelease ? ` · ${matchedRepo.latestRelease.tagName}` : ""}${matchedRepo.dependencies.length ? ` · ${matchedRepo.dependencies.slice(0, 3).join(", ")}` : ""}`
+        : `repo: ${githubDigest.username}/${proj.name}`;
+
+      return {
+        ...proj,
+        highlights: proj.highlights.map((h) => auditHighlight(h, evidenceTag)),
+      };
+    }),
+    work: resume.work.map((w) => ({
+      ...w,
+      highlights: w.highlights.map((h) =>
+        auditHighlight(h, `${w.company} (${w.startDate}–${w.endDate || "Present"})`)
+      ),
+    })),
+  };
+}
 
 function cleanArtifactText(raw: string): string {
   return raw
@@ -354,6 +440,8 @@ export function deterministicSynthesizeFromGitHub(
     const subtitle = deriveProjectSubtitle(repo.description);
     const readmeHighlights = extractReadmeFeatureSentences(repo.readmeExcerpt);
 
+    const evidenceTag = `repo: ${repo.fullName}${repo.stars > 0 ? ` · ${repo.stars}★` : ""}${repo.latestRelease ? ` · ${repo.latestRelease.tagName}` : ""}${repo.dependencies.length ? ` · ${repo.dependencies.slice(0, 3).join(", ")}` : ""}`;
+
     const bullets: Highlight[] = [];
     if (cleanedDesc) {
       bullets.push({
@@ -361,6 +449,8 @@ export function deterministicSynthesizeFromGitHub(
         text: `Designed and engineered ${repo.name}${stack.length ? ` with ${stack.slice(0, 4).join(", ")}` : ""} to deliver ${cleanedDesc.charAt(0).toLowerCase()}${cleanedDesc.slice(1)}.`,
         source: "github",
         locked: false,
+        evidence: `${evidenceTag} · repo description`,
+        needsReview: true,
       });
     } else {
       bullets.push({
@@ -368,6 +458,8 @@ export function deterministicSynthesizeFromGitHub(
         text: `Architected ${repo.name} in ${repo.language || "modern software stack"}${stack.length > 1 ? ` integrating ${stack.slice(1, 4).join(", ")}` : ""}.`,
         source: "github",
         locked: false,
+        evidence: `${evidenceTag} · manifest`,
+        needsReview: true,
       });
     }
 
@@ -378,6 +470,8 @@ export function deterministicSynthesizeFromGitHub(
         text: `Implemented core architecture featuring ${featureText.charAt(0).toLowerCase()}${featureText.slice(1)}${repo.stars > 0 ? `, earning ${repo.stars} GitHub ${repo.stars === 1 ? "star" : "stars"}` : ""}.`,
         source: "github",
         locked: false,
+        evidence: `${evidenceTag} · README.md`,
+        needsReview: true,
       });
     } else if (stack.length >= 2) {
       bullets.push({
@@ -385,6 +479,8 @@ export function deterministicSynthesizeFromGitHub(
         text: `Built modular application components leveraging ${stack.slice(0, 4).join(", ")}${repo.latestRelease ? ` with versioned release ${repo.latestRelease.tagName}` : ""}.`,
         source: "github",
         locked: false,
+        evidence: `${evidenceTag} · dependencies`,
+        needsReview: true,
       });
     }
 
@@ -578,7 +674,7 @@ ${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
     });
 
     return {
-      resume: normalized,
+      resume: auditGeneratedResumeClaims(normalized, githubDigest, linkedinSeed),
       meta: { providerLabel, usedFallback: false },
     };
   } catch (err) {
@@ -641,6 +737,8 @@ export async function diffAndProposeUpdates({
               : `Engineered ${repo.name} utilizing ${repo.dependencies.slice(0, 3).join(", ") || repo.language || "modern tooling"}.`,
             source: "github",
             locked: false,
+            evidence: `repo: ${repo.fullName}${repo.stars > 0 ? ` · ${repo.stars}★` : ""}`,
+            needsReview: true,
           },
         ],
       },
@@ -672,8 +770,43 @@ Only propose genuinely high-value additions (new repos, newly adopted stack keyw
     prompt: `CURRENT RESUME:\n${JSON.stringify(currentResume, null, 2)}\n\nFRESH GITHUB DIGEST:\n${JSON.stringify(githubDigest, null, 2)}`,
   });
 
+  const auditedPatch: ResumePatch = {
+    ...patch,
+    items: patch.items.map((item) => {
+      const sourceBlob = JSON.stringify({ githubDigest, currentResume }).toLowerCase();
+      const checkHighlight = (h: Highlight): Highlight => {
+        const claims = extractNumericClaims(h.text).filter((c) => {
+          const digits = c.match(/\d+(?:\.\d+)?/)?.[0] ?? c;
+          return !sourceBlob.includes(c.toLowerCase()) && !sourceBlob.includes(digits);
+        });
+        return {
+          ...h,
+          needsReview: true,
+          evidence: h.evidence || item.reason,
+          ...(claims.length > 0
+            ? {
+                claimWarning: `Unverified metric (${claims.join(", ")}) not found in GitHub signals — confirm before merging.`,
+              }
+            : {}),
+        };
+      };
+      return {
+        ...item,
+        ...(item.newHighlights ? { newHighlights: item.newHighlights.map(checkHighlight) } : {}),
+        ...(item.newProject
+          ? {
+              newProject: {
+                ...item.newProject,
+                highlights: item.newProject.highlights.map(checkHighlight),
+              },
+            }
+          : {}),
+      };
+    }),
+  };
+
   return {
-    patch,
+    patch: auditedPatch,
     meta: { providerLabel, usedFallback: false },
   };
 }

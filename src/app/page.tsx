@@ -4,14 +4,20 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
-  Cpu,
+  Check,
+  Eye,
+  EyeOff,
   FolderGit2,
+  GitCompare,
   GitPullRequest,
   Lock,
+  ShieldCheck,
   Sparkles,
   Star,
   Terminal,
+  Unlock,
   Zap,
 } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
@@ -19,6 +25,7 @@ import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
+import { SYNTHETIC_PERSONAS, type PersonaBeforeAfterExample } from "@/lib/schema/examples";
 import type { GitHubDigest, Resume } from "@/lib/schema/resume";
 import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
@@ -31,6 +38,7 @@ const PRESET_DEVS = [
 ];
 
 type PipelineStage = "idle" | "mining" | "synthesizing" | "compiling" | "done" | "error";
+type LeftPaneTab = "diff" | "signals" | "personas";
 
 export default function HomePage() {
   const router = useRouter();
@@ -39,9 +47,13 @@ export default function HomePage() {
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resume, setResume] = useState<Resume>(DEFAULT_RESUME);
+  const [baselineResume, setBaselineResume] = useState<Resume>(DEFAULT_RESUME);
   const [importedSeed, setImportedSeed] = useState<Partial<Resume> | null>(null);
   const [digest, setDigest] = useState<GitHubDigest | null>(null);
   const [providerUsed, setProviderUsed] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<LeftPaneTab>("personas");
+  const [selectedPersonaId, setSelectedPersonaId] = useState<string>(SYNTHETIC_PERSONAS[0]!.id);
+  const [activePersonaBanner, setActivePersonaBanner] = useState<PersonaBeforeAfterExample | null>(null);
 
   const runInstantPipeline = async (targetUser: string) => {
     const clean = targetUser.trim();
@@ -65,11 +77,12 @@ export default function HomePage() {
       setDigest(ingestJson.digest);
       setStage("synthesizing");
       setStatusMessage(
-        `Synthesizing 7-section ATS resume from ${ingestJson.digest.repos.length} repositories...`
+        `Drafting reviewable resume diff from ${ingestJson.digest.repos.length} repositories...`
       );
 
       // Preserve any LinkedIn/Resume seed imported on homepage or customized in Studio
       const storedDraft = loadDraftResume();
+      setBaselineResume(storedDraft);
       const hasCustomDraft =
         storedDraft.basics.name !== DEFAULT_RESUME.basics.name &&
         storedDraft.basics.email !== DEFAULT_RESUME.basics.email;
@@ -107,9 +120,11 @@ export default function HomePage() {
       }
 
       setStage("compiling");
-      setStatusMessage("Compiling Typst WASM into structured ATS PDF...");
+      setStatusMessage("Compiling Typst WASM into parse-safe 1-page PDF...");
       setResume(synthJson.resume);
       saveDraftResume(synthJson.resume);
+      setActivePersonaBanner(null);
+      setLeftTab("diff");
       setProviderUsed(
         synthJson.meta?.usedFallback
           ? `${synthJson.meta.providerLabel} (Deterministic fallback)`
@@ -125,6 +140,24 @@ export default function HomePage() {
       setErrorMsg(err instanceof Error ? err.message : "Pipeline failed");
     }
   };
+
+  const loadPersonaIntoPreview = (persona: PersonaBeforeAfterExample) => {
+    playTactileClick("success");
+    setResume(persona.resume);
+    saveDraftResume(persona.resume);
+    setActivePersonaBanner(persona);
+    setSelectedPersonaId(persona.id);
+    setDigest(null);
+    setStage("idle");
+    setErrorMsg(null);
+  };
+
+  const selectedPersona =
+    SYNTHETIC_PERSONAS.find((p) => p.id === selectedPersonaId) ?? SYNTHETIC_PERSONAS[0]!;
+
+  const pendingReviewCount = resume.projects
+    .flatMap((p) => p.highlights)
+    .filter((h) => h.needsReview && !h.locked).length;
 
   const openInStudio = () => {
     saveDraftResume(resume);
@@ -156,8 +189,8 @@ export default function HomePage() {
 
           <p className="mx-auto max-w-2xl text-sm sm:text-base text-zinc-400 leading-relaxed">
             Enter any GitHub username to mine real repositories, manifests, and merged PRs into a{" "}
-            <span className="text-zinc-200 font-medium">strictly typed resume.json</span> and compile
-            an ATS-verified 1-page PDF in &lt;100ms right in your browser.
+            <span className="text-zinc-200 font-medium">transparent reviewable diff</span>, then compile
+            a parse-safe 1-page PDF in &lt;100ms right in your browser.
           </p>
 
           {/* Recessed Command Input Deck */}
@@ -188,8 +221,8 @@ export default function HomePage() {
               <Zap className="h-4 w-4" />
               <span>
                 {stage === "mining" || stage === "synthesizing"
-                  ? "Building PDF..."
-                  : "Compile ATS Resume"}
+                  ? "Drafting Diff..."
+                  : "Draft Diff & Compile PDF"}
               </span>
             </TactileButton>
           </form>
@@ -229,9 +262,9 @@ export default function HomePage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                 {[
                   { key: "mining", label: "1. Mine GitHub" },
-                  { key: "synthesizing", label: "2. Draft Bullets" },
+                  { key: "synthesizing", label: "2. Reviewable Diff" },
                   { key: "compiling", label: "3. Typst WASM" },
-                  { key: "done", label: "4. ATS Ready" },
+                  { key: "done", label: "4. X-Ray Checked" },
                 ].map((step, idx) => {
                   const order = ["mining", "synthesizing", "compiling", "done"];
                   const currIdx = order.indexOf(stage);
@@ -314,14 +347,24 @@ export default function HomePage() {
 
       {/* Split-Screen Live Workbench */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Mined Artifact Telemetry & Architecture Highlights */}
+        {/* Left: Reviewable Diff, Raw Signals, & 5 Synthetic Before/After Personas */}
         <div className="lg:col-span-5 space-y-5">
           <div className="skeuo-panel rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <FolderGit2 className="h-4 w-4 text-amber-400" />
+                {leftTab === "diff" ? (
+                  <GitCompare className="h-4 w-4 text-amber-400" />
+                ) : leftTab === "signals" ? (
+                  <FolderGit2 className="h-4 w-4 text-amber-400" />
+                ) : (
+                  <GitPullRequest className="h-4 w-4 text-emerald-400" />
+                )}
                 <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
-                  {digest ? `Mined Artifacts · @${digest.username}` : "Live Pipeline Telemetry"}
+                  {leftTab === "diff" && digest
+                    ? `Reviewable Diff · @${digest.username}`
+                    : leftTab === "signals" && digest
+                      ? `Mined Signals · @${digest.username}`
+                      : "5 Before / After Examples"}
                 </h2>
               </div>
               <TactileButton size="sm" onClick={openInStudio}>
@@ -330,8 +373,183 @@ export default function HomePage() {
               </TactileButton>
             </div>
 
-            {digest ? (
-              <div className="space-y-2.5">
+            {/* Channel Switcher Tabs */}
+            <div className="skeuo-well rounded-xl p-1 grid grid-cols-3 gap-1">
+              {digest && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTactileClick("toggle");
+                      setLeftTab("diff");
+                    }}
+                    className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all ${
+                      leftTab === "diff"
+                        ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Review Diff ({pendingReviewCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTactileClick("toggle");
+                      setLeftTab("signals");
+                    }}
+                    className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all ${
+                      leftTab === "signals"
+                        ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Raw Signals ({digest.repos.length})
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileClick("toggle");
+                  setLeftTab("personas");
+                }}
+                className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all ${
+                  !digest ? "col-span-3 text-amber-300 bg-gradient-to-b from-[#343946] to-[#232731] border border-zinc-600/70 shadow" : leftTab === "personas"
+                    ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                5 Before / After Cases
+              </button>
+            </div>
+
+            {/* TAB 1: REVIEWABLE DIFF AFTER LIVE RUN */}
+            {leftTab === "diff" && digest && (
+              <div key="tab-diff" className="tab-panel-enter space-y-3">
+                <div className="skeuo-well rounded-xl border-amber-500/30 px-3 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+                  <span className="font-mono font-bold uppercase text-amber-300 mr-1.5">
+                    Verify Before Publishing:
+                  </span>
+                  GitHub shows code architecture &amp; stack, not private business impact. Review every <span className="text-amber-200 font-medium">NEEDS REVIEW</span> line, toggle project visibility, or lock verified bullets right here.
+                </div>
+
+                {resume.work.some((w) => w.highlights.some((h) => h.locked)) && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300 flex items-center gap-2">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Preserved {resume.work.flatMap((w) => w.highlights).filter((h) => h.locked).length} locked work metric(s) verbatim from seed.
+                    </span>
+                  </div>
+                )}
+
+                <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1">
+                  {resume.projects.map((proj, pIdx) => {
+                    const existedBefore = baselineResume.projects.some(
+                      (bp) => bp.name.toLowerCase() === proj.name.toLowerCase()
+                    );
+                    return (
+                      <div key={proj.id} className="skeuo-well rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-xs font-bold text-amber-300">
+                              + {proj.name}
+                            </span>
+                            <span className="ml-2 font-mono text-[10px] text-zinc-400">
+                              {existedBefore ? "UPDATED FROM REPO" : "NEW FROM GITHUB"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playTactileClick("toggle");
+                              const nextProjects = [...resume.projects];
+                              nextProjects[pIdx] = { ...proj, visible: !proj.visible };
+                              const next = { ...resume, projects: nextProjects };
+                              setResume(next);
+                              saveDraftResume(next);
+                            }}
+                            title={proj.visible ? "Hide project from PDF" : "Include project in PDF"}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                              proj.visible
+                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                : "border-zinc-700 bg-zinc-900 text-zinc-400"
+                            }`}
+                          >
+                            {proj.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                            <span>{proj.visible ? "Included" : "Hidden"}</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {proj.highlights.map((h, hIdx) => (
+                            <div
+                              key={h.id}
+                              className="rounded-lg bg-black/45 border border-zinc-800/90 p-2.5 space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="font-mono text-[9px] text-zinc-400 truncate max-w-[230px]">
+                                  {h.evidence || `repo: ${digest.username}/${proj.name}`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playTactileClick("latch");
+                                    const nextProjects = [...resume.projects];
+                                    const nextHighlights = [...proj.highlights];
+                                    nextHighlights[hIdx] = {
+                                      ...h,
+                                      locked: !h.locked,
+                                      needsReview: h.locked ? true : false,
+                                      ...(h.locked ? {} : { claimWarning: undefined }),
+                                    };
+                                    nextProjects[pIdx] = { ...proj, highlights: nextHighlights };
+                                    const next = { ...resume, projects: nextProjects };
+                                    setResume(next);
+                                    saveDraftResume(next);
+                                  }}
+                                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase transition-colors ${
+                                    h.locked
+                                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                      : "border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                                  }`}
+                                >
+                                  {h.locked ? (
+                                    <>
+                                      <Lock className="h-2.5 w-2.5" />
+                                      <span>Verified · Locked</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Check className="h-2.5 w-2.5" />
+                                      <span>Needs Review · Verify</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+
+                              <div className="text-[11px] leading-relaxed text-emerald-200/95 font-mono">
+                                + {h.text}
+                              </div>
+
+                              {h.claimWarning && !h.locked && (
+                                <div className="flex items-start gap-1.5 rounded bg-amber-500/10 border border-amber-500/35 px-2 py-1 text-[10px] text-amber-200">
+                                  <AlertTriangle className="h-3 w-3 text-amber-400 shrink-0 mt-0.5" />
+                                  <span>{h.claimWarning}</span>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: RAW MINED ARTIFACTS */}
+            {leftTab === "signals" && digest && (
+              <div key="tab-signals" className="tab-panel-enter space-y-2.5 max-h-[620px] overflow-y-auto pr-1">
                 {digest.repos.map((repo) => (
                   <div
                     key={repo.fullName}
@@ -363,50 +581,127 @@ export default function HomePage() {
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="skeuo-well rounded-xl p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                    Deterministic Typst WASM (&lt;100ms)
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    No server-side TeX Live bloat or broken LaTeX escaping. Validated{" "}
-                    <code className="font-mono text-zinc-200">resume.json</code> compiles right in
-                    your browser.
-                  </p>
+            )}
+
+            {/* TAB 3: 5 BEFORE / AFTER EXAMPLES (SYNTHETIC PERSONAS) */}
+            {leftTab === "personas" && (
+              <div key="tab-personas" className="tab-panel-enter space-y-3.5">
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Five transparent walkthroughs (synthetic personas) showing how raw code signals turn into reviewable diffs without fabricating seniority or metrics:
+                </p>
+
+                {/* 5 Persona Selector Keys */}
+                <div className="grid grid-cols-5 gap-1">
+                  {SYNTHETIC_PERSONAS.map((persona, idx) => {
+                    const active = selectedPersona.id === persona.id;
+                    return (
+                      <button
+                        key={persona.id}
+                        type="button"
+                        onClick={() => {
+                          playTactileClick("toggle");
+                          setSelectedPersonaId(persona.id);
+                        }}
+                        className={`rounded-lg px-1.5 py-1.5 font-mono text-[10px] font-semibold transition-all text-center ${
+                          active
+                            ? "bg-gradient-to-b from-amber-500/25 to-amber-600/15 text-amber-300 border border-amber-500/50 shadow"
+                            : "bg-zinc-900/70 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
+                        }`}
+                        title={persona.archetype}
+                      >
+                        #{idx + 1}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div className="skeuo-well rounded-xl p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-                    <Lock className="h-3.5 w-3.5 text-amber-400" />
-                    Human-in-the-Loop Bullet Locking
+                {/* Active Persona Before -> Diff -> After Card */}
+                <div className="skeuo-well rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-zinc-100">
+                        {selectedPersona.personaName}
+                      </div>
+                      <div className="font-mono text-[10px] text-amber-300">
+                        {selectedPersona.archetype}
+                      </div>
+                    </div>
+                    <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-300">
+                      {selectedPersona.careerStage}
+                    </span>
                   </div>
-                  <p className="text-xs text-zinc-400">
-                    Toggle the hardware lock latch on any bullet in Studio so AI syncs never
-                    overwrite your handcrafted metrics.
+
+                  <p className="text-xs font-medium text-zinc-200">
+                    {selectedPersona.scenarioTitle}
                   </p>
+
+                  {/* BEFORE */}
+                  <div className="rounded-lg bg-black/50 border border-zinc-800 p-2.5 space-y-1">
+                    <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-zinc-500">
+                      BEFORE · {selectedPersona.beforeInputTitle}
+                    </div>
+                    {selectedPersona.beforeRawLines.map((line, i) => (
+                      <div key={i} className="font-mono text-[10px] text-zinc-400 leading-snug">
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* REVIEWABLE DIFF + GUARDRAILS */}
+                  <div className="rounded-lg bg-black/60 border border-zinc-800 p-2.5 space-y-1.5">
+                    <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                      REVIEWABLE DIFF &amp; PROVENANCE
+                    </div>
+                    {selectedPersona.diffLines.map((diff, i) => (
+                      <div key={i} className="space-y-0.5">
+                        <div
+                          className={`font-mono text-[10px] leading-snug ${
+                            diff.kind === "removed"
+                              ? "text-red-300/90"
+                              : diff.kind === "guardrail"
+                                ? "text-amber-300"
+                                : diff.kind === "kept-locked"
+                                  ? "text-sky-300"
+                                  : "text-emerald-300"
+                          }`}
+                        >
+                          {diff.kind === "removed"
+                            ? `- ${diff.text}`
+                            : diff.kind === "guardrail"
+                              ? `! GUARDRAIL: ${diff.text}`
+                              : diff.kind === "kept-locked"
+                                ? `= LOCKED: ${diff.text}`
+                                : `+ ${diff.text}`}
+                        </div>
+                        <div className="pl-3 font-mono text-[9px] text-zinc-500">
+                          source: {diff.evidence}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    {selectedPersona.trustTakeaway}
+                  </p>
+
+                  <TactileButton
+                    size="sm"
+                    variant="amber"
+                    className="w-full"
+                    onClick={() => loadPersonaIntoPreview(selectedPersona)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Load into Live Typst + X-Ray Preview</span>
+                  </TactileButton>
                 </div>
 
-                <div className="skeuo-well rounded-xl p-3.5 space-y-1.5">
+                <div className="skeuo-well rounded-xl p-3 space-y-1">
                   <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-                    <GitPullRequest className="h-3.5 w-3.5 text-emerald-400" />
-                    Weekly GitHub Action Auto-PRs
+                    <Unlock className="h-3.5 w-3.5 text-amber-400" />
+                    Honest Verification Boundary
                   </div>
-                  <p className="text-xs text-zinc-400">
-                    Automatically opens a Pull Request with a JSON diff + rendered PNG preview
-                    whenever you ship a release or merged PR.
-                  </p>
-                </div>
-
-                <div className="skeuo-well rounded-xl p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-                    <Cpu className="h-3.5 w-3.5 text-emerald-400" />
-                    3 AI Modes: Hosted, BYOK, or Local Ollama
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    Run free out of the box, bring an ephemeral API key, or point directly at{" "}
-                    <code className="font-mono text-emerald-300">localhost:11434/v1</code>.
+                  <p className="text-[11px] text-zinc-400">
+                    X-Ray validates PDF.js text-layer parseability and dates; locked bullet latches guarantee future GitHub Action PRs never alter your handcrafted metrics.
                   </p>
                 </div>
               </div>
@@ -414,8 +709,26 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Right: Live Typst WASM PDF + ATS X-Ray Deck */}
-        <div className="lg:col-span-7">
+        {/* Right: Live Typst WASM PDF + X-Ray Compatibility Deck */}
+        <div className="lg:col-span-7 space-y-3">
+          {activePersonaBanner && (
+            <div className="drawer-unfold skeuo-panel rounded-xl border-amber-500/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-zinc-200">
+                <span className="led-jewel led-amber !h-2 !w-2" />
+                <span>
+                  Inspecting <strong className="text-amber-300">{activePersonaBanner.personaName}</strong> — try switching{" "}
+                  <code className="font-mono text-zinc-100">X-Ray Checks</code> to inspect the PDF.js stream.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={openInStudio}
+                className="font-mono text-[11px] text-emerald-300 hover:underline"
+              >
+                Open in Studio →
+              </button>
+            </div>
+          )}
           <TypstPreviewDeck resume={resume} onChangeResume={setResume} />
         </div>
       </section>

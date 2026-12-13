@@ -1,6 +1,6 @@
 # CommitCV
 
-> **CI/CD for your resume.** Auto-sync GitHub engineering activity and compliant LinkedIn exports into an ATS-verified 1-page PDF via Typst WebAssembly and automated Pull Requests — built with a tactile skeuomorphic hardware-console UI.
+> **CI/CD for your resume.** Turn real GitHub commits, manifests, and compliant LinkedIn exports into a **reviewable diff**, provenance-tracked `resume.json`, and a parse-safe 1-page PDF via Typst WebAssembly + automated Pull Requests.
 
 [![CI](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml/badge.svg)](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
@@ -19,7 +19,8 @@ Letting an LLM generate raw `.tex` files breaks constantly in production (unesca
 | **Code Proof** | Only what you remember to paste | Mines `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, READMEs, releases & merged PRs |
 | **Compile Speed & Size** | 2–10s server TeX Live (multi-GB image) | `<100ms` client-side Typst WebAssembly (or `<50MB` Typst CLI in Docker) |
 | **Escaping & Layout Safety** | Frequent TeX syntax & overflow bugs | Strict Zod JSON schema + deterministic `.typ` templates + Auto-1-Page Fit |
-| **ATS Proof** | Unverified visual guess | Built-in **ATS X-Ray** parses the actual compiled PDF text layer via `pdfjs-dist` |
+| **Parse Compatibility** | Unverified visual guess | Built-in **X-Ray Compatibility Checks** audit the compiled PDF text stream via `pdfjs-dist` |
+| **Claim Trustworthiness** | Unattributed LLM rewrites | Per-bullet provenance (`GITHUB`/`AI DRAFT`/`LINKEDIN`/`HUMAN`), metric guardrail & lock latches |
 | **LaTeX Purists** | Manual `.tex` fixes | 1-click deterministic Overleaf-ready `.tex` exporter with full character escaping |
 
 ---
@@ -98,11 +99,21 @@ Each subsystem below is implemented and wired end-to-end in this repository.
   - **Auto-1-Page Fit Loop:** Checks compiled page count via `pdfjs-dist`; if `pageCount > 1`, runs progressive layout tightening (`TIGHT_FIT_STEPS`) and falls back to `/api/ai/trim` to condense unlocked bullets until `pageCount === 1`.
   - **Deterministic LaTeX Exporter (`exportResumeToLatex`):** Pure single-pass character-escaping (`\`, `&`, `%`, `$`, `#`, `_`, `{`, `}`, `~`, `^`, `|`, `<`, `>`) template builder producing Overleaf-ready `.tex` files with zero LLM syntax errors.
 
-### 5. Real PDF-Layer ATS X-Ray Inspector
-- **Files:** `src/lib/pdf/ats-xray.ts`, `src/components/preview/TypstPreviewDeck.tsx`
+### 5. Honest Scope: 6-Check PDF X-Ray Compatibility Inspector & Trust Guardrails
+- **Files:** `src/lib/pdf/ats-xray.ts`, `src/lib/ai/agents.ts`, `src/lib/schema/examples.ts`, `src/components/preview/TypstPreviewDeck.tsx`
 - **Details:**
-  - Runs `pdfjs-dist` directly on the **actual compiled PDF bytes** to inspect the raw plain-text stream seen by parsers like Greenhouse and Workday.
-  - Evaluates 5 live verification checks (`Single-Page Fit`, `Contact Extraction`, `Linear Reading Order`, `Standard ATS Headings`, `Unicode Text Layer`) and highlights Job Description keyword hits/misses when tailoring.
+  - Runs `pdfjs-dist` directly on the **actual compiled PDF bytes** to audit the raw plain-text stream against 6 deterministic X-Ray compatibility checks (`Page Count Limit`, `Contact Extraction`, `Linear Reading Order`, `Standard Section Headings`, `Unicode & Ligature Integrity`, `Date Format Consistency`) plus optional JD keyword overlap.
+  - Explicitly distinguishes **parse compatibility** from employer ATS acceptance and **code provenance** from verified career impact: `auditGeneratedResumeClaims` attaches source `evidence` tags (`repo: owner/name · dependencies · release`), marks synthesized lines `Needs Review` until locked (`Verify & Lock`), and flags numeric/percentage claims not found in GitHub/LinkedIn sources.
+
+### Before → After Walkthroughs (5 Synthetic Personas Built Into `/`)
+
+| Persona | Input Signal (`Before`) | Reviewable Diff & Guardrail (`After`) |
+| :--- | :--- | :--- |
+| **1. CS New Grad (`@maya-chen-dev`)** | Raw WIP commit strings + `package.json` (`next`, `prisma`, `clsx`) + LinkedIn PDF GPA | Strips UI helper spam, preserves locked 3.84 GPA verbatim, drafts `InvoiceFlow` bullet tagged `NEEDS REVIEW` |
+| **2. Backend Systems (`@arjun-k-sys`)** | Weekly `v2.4.0` Go release + merged PR + locked p99 latency SLO bullets | Proposes additive Go/gRPC release bullet while skipping 2 `locked: true` production bullets verbatim |
+| **3. ML / AI OSS (`@elena-ml-oss`)** | `pyproject.toml` (`torch`, `qdrant`) + 340★ README with zero latency `%` | `Claim Guard` flags LLM-invented `"35%"` / `"10k users"` metric not found in repo sources |
+| **4. DevOps & Rust CLI (`@devon-ops-cli`)** | 3 Cargo/Terraform repos + flat uncategorized legacy skills dump | Consolidates crates into structured Languages & DevOps categories under `experienced` section ordering |
+| **5. Career Switcher (`@samir-patel-dev`)** | `Positions.csv` (`Operations Shift Supervisor`) + 2 public TS repos | Preserves non-tech job title verbatim (zero fake seniority) and puts verified projects first (`entry` order) |
 
 ### 6. Tactile Skeuomorphic Hardware Console UI
 - **Files:** `src/app/globals.css`, `src/lib/ui/sound.ts`, `src/lib/ui/client-store.ts`, `src/components/TactileButton.tsx`, `src/components/ConsoleNavbar.tsx`, `src/app/page.tsx`, `src/app/studio/page.tsx`, `src/app/tailor/page.tsx`, `src/app/settings/page.tsx`
