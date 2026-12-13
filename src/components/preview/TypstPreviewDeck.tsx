@@ -5,8 +5,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileCode2,
+  FileText,
   Loader2,
   Minimize2,
   ScanLine,
@@ -20,6 +22,10 @@ import {
   renderPdfBytesToCanvases,
   runAtsXrayAnalysis,
 } from "@/lib/pdf/ats-xray";
+import {
+  buildResumeClipboardHtml,
+  exportResumeToDocxBlob,
+} from "@/lib/pdf/export-docx";
 import { exportResumeToLatex } from "@/lib/pdf/export-latex";
 import { compileResumeToPdf, TIGHT_FIT_STEPS } from "@/lib/pdf/typst-compiler";
 import type { Resume, ResumeTheme } from "@/lib/schema/resume";
@@ -56,6 +62,9 @@ export function TypstPreviewDeck({
   const [viewMode, setViewMode] = useState<"pdf" | "xray">("pdf");
   const [compiling, setCompiling] = useState(false);
   const [fitting, setFitting] = useState(false);
+  const [exportingDocx, setExportingDocx] = useState(false);
+  const [googleDocsGuideOpen, setGoogleDocsGuideOpen] = useState(false);
+  const [downloadedDocxName, setDownloadedDocxName] = useState<string | null>(null);
   const [cloningTemplate, setCloningTemplate] = useState(false);
   const [templateDragging, setTemplateDragging] = useState(false);
   const [compileMs, setCompileMs] = useState<number | null>(null);
@@ -198,6 +207,56 @@ export function TypstPreviewDeck({
     a.download = `${slug}-resume.tex`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadDocx = async (): Promise<string | null> => {
+    setExportingDocx(true);
+    try {
+      const blob = await exportResumeToDocxBlob(resume);
+      const slug = (resume.basics.name || resume.basics.github || "resume")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-");
+      const fileName = `${slug}-resume.docx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      setFitNote(`Exported editable Word document (${fileName}) with native right-tabs & paragraph rules.`);
+      playTactileClick("success");
+      return fileName;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate Word (.docx) file");
+      return null;
+    } finally {
+      setExportingDocx(false);
+    }
+  };
+
+  const handleEditInGoogleDocs = async () => {
+    // Open Google Docs synchronously inside click gesture so browsers allow the new tab cleanly
+    window.open("https://docs.google.com/document/create", "_blank", "noopener,noreferrer");
+    setGoogleDocsGuideOpen(true);
+
+    // Copy rich-text HTML to clipboard for instant Ctrl+V fallback
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof ClipboardItem !== "undefined") {
+        const html = buildResumeClipboardHtml(resume);
+        const plain = xray?.rawText || `${resume.basics.name}\n${resume.basics.summary || ""}`;
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([plain], { type: "text/plain" }),
+          }),
+        ]);
+      }
+    } catch {
+      // Clipboard write may be restricted in headless contexts; .docx download below still succeeds
+    }
+
+    const fileName = await downloadDocx();
+    if (fileName) setDownloadedDocxName(fileName);
   };
 
   const handleClonePdfTemplate = async (file: File) => {
@@ -494,6 +553,30 @@ export function TypstPreviewDeck({
 
             <TactileButton
               size="sm"
+              onClick={() => void downloadDocx()}
+              disabled={exportingDocx}
+              title="Download clean, natively editable Word (.docx) generated directly from resume.json"
+            >
+              {exportingDocx ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+              ) : (
+                <FileText className="h-3.5 w-3.5 text-sky-400" />
+              )}
+              <span>Word .docx</span>
+            </TactileButton>
+
+            <TactileButton
+              size="sm"
+              onClick={() => void handleEditInGoogleDocs()}
+              disabled={exportingDocx}
+              title="Download editable .docx + copy formatted resume and open Google Docs"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-blue-400" />
+              <span>Edit in Google Docs</span>
+            </TactileButton>
+
+            <TactileButton
+              size="sm"
               variant="emerald"
               onClick={downloadPdf}
               disabled={!pdfBytes}
@@ -521,9 +604,30 @@ export function TypstPreviewDeck({
         </div>
 
         {fitNote && (
-          <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-xs text-emerald-300">
+          <div className="drawer-unfold flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-xs text-emerald-300">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>{fitNote}</span>
+          </div>
+        )}
+
+        {googleDocsGuideOpen && (
+          <div className="drawer-unfold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35 px-3.5 py-2.5 text-xs text-sky-100">
+            <div className="space-y-0.5">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                Google Docs Import Ready
+              </div>
+              <p className="text-[11px] text-zinc-300 leading-relaxed">
+                Downloaded <code className="font-mono text-sky-200">{downloadedDocxName || "resume.docx"}</code> &amp; copied formatted resume to clipboard. In Google Docs: click <span className="font-semibold text-white">File → Open → Upload</span> (best fidelity for right-aligned dates &amp; rules), or press <span className="font-mono text-amber-200">Ctrl+V / Cmd+V</span>.
+              </p>
+            </div>
+            <a
+              href="https://docs.google.com/document/create"
+              target="_blank"
+              rel="noreferrer"
+              className="skeuo-btn shrink-0 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-sky-300 border-sky-400/40"
+            >
+              Open Docs ↗
+            </a>
           </div>
         )}
       </div>

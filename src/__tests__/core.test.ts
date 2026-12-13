@@ -18,6 +18,7 @@ import {
   mergeLinkedInSeedIntoResume,
   parseLinkedInExportZip,
 } from "../lib/ingest/linkedin";
+import { buildResumeClipboardHtml, exportResumeToDocxBytes } from "../lib/pdf/export-docx";
 import { escapeLatex, exportResumeToLatex } from "../lib/pdf/export-latex";
 import { buildCustomTypstTemplate, type ExtractedPdfLayoutSpec } from "../lib/pdf/template-extractor";
 import {
@@ -98,6 +99,31 @@ describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
     expect(typ).toContain('#let accent = rgb("#1b4b82")');
     expect(typ).toContain("render_education()");
     expect(typ).toContain("render_leadership()");
+  });
+
+  it("generates an editable .docx without floating textboxes or tables, respecting careerStage", async () => {
+    const docxBytes = await exportResumeToDocxBytes(DEFAULT_RESUME);
+    const zip = await JSZip.loadAsync(docxBytes);
+    const docXml = await zip.file("word/document.xml")?.async("string");
+    expect(docXml).toBeTruthy();
+    expect(docXml).toContain("Ada Lovelace");
+    expect(docXml).not.toContain("w:txbxContent");
+    expect(docXml).not.toContain("<w:tbl>");
+    expect(docXml).toContain('w:val="right"');
+    expect(docXml).toContain("w:bottom");
+    expect(docXml!.indexOf("EDUCATION")).toBeLessThan(docXml!.indexOf("WORK EXPERIENCE"));
+
+    const expDocxBytes = await exportResumeToDocxBytes({
+      ...DEFAULT_RESUME,
+      meta: { ...DEFAULT_RESUME.meta, careerStage: "experienced" },
+    });
+    const expZip = await JSZip.loadAsync(expDocxBytes);
+    const expXml = await expZip.file("word/document.xml")?.async("string");
+    expect(expXml!.indexOf("WORK EXPERIENCE")).toBeLessThan(expXml!.indexOf("EDUCATION"));
+
+    const html = buildResumeClipboardHtml(DEFAULT_RESUME);
+    expect(html).toContain("Ada Lovelace");
+    expect(html).toContain("<ul ");
   });
 });
 
