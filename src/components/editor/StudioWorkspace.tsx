@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
+import { TargetJdPanel } from "@/components/editor/TargetJdPanel";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
@@ -37,6 +38,7 @@ import {
   commitResumeSnapshot,
   deleteResumeSnapshot,
   loadDraftResume,
+  loadInitialJobDescription,
   loadResumeHistory,
   saveDraftResume,
 } from "@/lib/ui/client-store";
@@ -180,31 +182,46 @@ export function StudioWorkspace() {
   const [commitMessage, setCommitMessage] = useState("");
   const [commitFeedback, setCommitFeedback] = useState<string | null>(null);
   const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null);
+  const [studioJd, setStudioJd] = useState<string>("");
 
   useEffect(() => {
     const draft = loadDraftResume();
     setResume(draft);
     setJsonText(JSON.stringify(draft, null, 2));
     setHistory(loadResumeHistory());
+    setStudioJd(loadInitialJobDescription());
 
-    const tabParam = new URLSearchParams(window.location.search).get("tab");
-    if (
-      tabParam === "basics" ||
-      tabParam === "work" ||
-      tabParam === "projects" ||
-      tabParam === "education" ||
-      tabParam === "leadership" ||
-      tabParam === "skills" ||
-      tabParam === "certs" ||
-      tabParam === "json" ||
-      tabParam === "history"
-    ) {
-      setActiveTab(tabParam);
-    }
+    const applyTabFromUrl = () => {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (
+        tabParam === "basics" ||
+        tabParam === "work" ||
+        tabParam === "projects" ||
+        tabParam === "education" ||
+        tabParam === "leadership" ||
+        tabParam === "skills" ||
+        tabParam === "certs" ||
+        tabParam === "json" ||
+        tabParam === "history"
+      ) {
+        setActiveTab(tabParam);
+      }
+    };
+    applyTabFromUrl();
 
     const syncHistory = () => setHistory(loadResumeHistory());
+    const handleTabEvent = (e: Event) => {
+      const tab = (e as CustomEvent<EditorTab>).detail;
+      if (tab) setActiveTab(tab);
+    };
     window.addEventListener("commitcv:history-updated", syncHistory);
-    return () => window.removeEventListener("commitcv:history-updated", syncHistory);
+    window.addEventListener("commitcv:studio-tab", handleTabEvent);
+    window.addEventListener("popstate", applyTabFromUrl);
+    return () => {
+      window.removeEventListener("commitcv:history-updated", syncHistory);
+      window.removeEventListener("commitcv:studio-tab", handleTabEvent);
+      window.removeEventListener("popstate", applyTabFromUrl);
+    };
   }, []);
 
   const updateResume = (next: Resume) => {
@@ -258,6 +275,7 @@ export function StudioWorkspace() {
         body: JSON.stringify({
           resume,
           githubUsername: resume.basics.github,
+          ...(studioJd.trim() ? { jobDescription: studioJd.trim() } : {}),
         }),
       });
       const json = (await res.json()) as { patch?: ResumePatch; error?: string };
@@ -407,7 +425,7 @@ export function StudioWorkspace() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tour="studio-sync-controls" className="flex flex-wrap items-center gap-2">
           {commitFeedback && (
             <span className="font-mono text-[11px] text-emerald-300">{commitFeedback}</span>
           )}
@@ -622,7 +640,14 @@ export function StudioWorkspace() {
             }}
           />
 
-          <div className="skeuo-panel rounded-2xl overflow-hidden">
+          <TargetJdPanel
+            value={studioJd}
+            onChange={setStudioJd}
+            title="Optional: Pre-Tailor Target Job Description"
+            helperText="Used by Sync GitHub Diff (surfaces matching repos even if lower-star) and live X-Ray Checks keyword scoring while you edit."
+          />
+
+          <div data-tour="studio-tabs" className="skeuo-panel rounded-2xl overflow-hidden">
             {/* Section Selector Keys */}
             <div className="skeuo-well m-3 rounded-xl p-1 flex flex-wrap gap-1">
               {(
@@ -1591,6 +1616,7 @@ export function StudioWorkspace() {
           <TypstPreviewDeck
             resume={resume}
             onChangeResume={updateResume}
+            jobDescription={studioJd}
             onPublish={handlePublish}
             publishing={publishing}
           />

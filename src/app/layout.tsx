@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ConsoleNavbar } from "@/components/ConsoleNavbar";
+import { GuidedTutorial } from "@/components/GuidedTutorial";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -46,6 +47,7 @@ export default function RootLayout({
       <body className="chassis-backdrop font-sans antialiased selection:bg-amber-500/30 selection:text-amber-100">
         <ConsoleNavbar />
         <main className="min-h-[calc(100vh-64px)]">{children}</main>
+        <GuidedTutorial />
       </body>
     </html>
   );

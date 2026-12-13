@@ -14,6 +14,7 @@ import { ResumeSchema } from "@/lib/schema/resume";
 const BodySchema = z.object({
   resume: ResumeSchema,
   githubUsername: z.string().optional(),
+  jobDescription: z.string().max(8000).optional(),
 });
 
 export async function POST(req: Request) {
@@ -25,9 +26,11 @@ export async function POST(req: Request) {
     }
 
     const session = await getCurrentSession();
+    const jd = body.jobDescription?.trim() || undefined;
     const digest = await mineGitHubProfile(username, {
       token: session?.githubToken,
-      maxRepos: 6,
+      maxRepos: jd ? 8 : 6,
+      jobDescription: jd,
     });
 
     const aiConfig = parseAIConfigFromHeaders(req.headers);
@@ -45,6 +48,7 @@ export async function POST(req: Request) {
       providerLabel: resolved.label,
       currentResume: body.resume,
       githubDigest: digest,
+      jobDescription: jd,
     });
 
     return NextResponse.json({ patch, digest, meta });

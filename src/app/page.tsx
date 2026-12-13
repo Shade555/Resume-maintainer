@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  ChevronDown,
   Eye,
   EyeOff,
   FolderGit2,
@@ -18,7 +17,6 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
-  Target,
   Terminal,
   Unlock,
   UserCog,
@@ -27,6 +25,7 @@ import {
 import { TactileButton } from "@/components/TactileButton";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
+import { TargetJdPanel } from "@/components/editor/TargetJdPanel";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import { SYNTHETIC_PERSONAS, type PersonaBeforeAfterExample } from "@/lib/schema/examples";
@@ -34,10 +33,10 @@ import type { GitHubDigest, Resume } from "@/lib/schema/resume";
 import {
   buildAIHeaders,
   commitResumeSnapshot,
+  hasSavedUserResume,
   loadDraftResume,
   loadInitialJobDescription,
   saveDraftResume,
-  saveInitialJobDescription,
 } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
@@ -51,13 +50,37 @@ const PRESET_DEVS = [
 type PipelineStage = "idle" | "mining" | "synthesizing" | "compiling" | "done" | "error";
 type LeftPaneTab = "diff" | "signals" | "personas";
 
+const EMPTY_USER_RESUME: Resume = {
+  ...DEFAULT_RESUME,
+  basics: {
+    name: "",
+    label: "",
+    email: "",
+    phone: "",
+    location: "",
+    url: "",
+    github: "",
+    linkedin: "",
+    summary: "",
+  },
+  work: [],
+  projects: [],
+  education: [],
+  leadership: [],
+  skills: [],
+  achievements: [],
+};
+
 export default function HomePage() {
   const router = useRouter();
   const [usernameInput, setUsernameInput] = useState("");
   const [stage, setStage] = useState<PipelineStage>("idle");
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [resume, setResume] = useState<Resume>(DEFAULT_RESUME);
+  const [userResume, setUserResume] = useState<Resume>(EMPTY_USER_RESUME);
+  const [demoResume, setDemoResume] = useState<Resume>(DEFAULT_RESUME);
+  const [demoMode, setDemoMode] = useState<boolean>(true);
+  const [hasUserData, setHasUserData] = useState<boolean>(false);
   const [baselineResume, setBaselineResume] = useState<Resume>(DEFAULT_RESUME);
   const [importedSeed, setImportedSeed] = useState<Partial<Resume> | null>(null);
   const [digest, setDigest] = useState<GitHubDigest | null>(null);
@@ -66,14 +89,34 @@ export default function HomePage() {
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(SYNTHETIC_PERSONAS[0]!.id);
   const [activePersonaBanner, setActivePersonaBanner] = useState<PersonaBeforeAfterExample | null>(null);
   const [initialJd, setInitialJd] = useState<string>("");
-  const [showJdInput, setShowJdInput] = useState<boolean>(false);
 
   useEffect(() => {
     const savedJd = loadInitialJobDescription();
     if (savedJd) {
       setInitialJd(savedJd);
     }
+    const userExists = hasSavedUserResume();
+    setHasUserData(userExists);
+    if (userExists) {
+      setUserResume(loadDraftResume());
+      setDemoMode(false);
+    } else {
+      setUserResume(EMPTY_USER_RESUME);
+      setDemoMode(true);
+    }
   }, []);
+
+  const resume = demoMode ? demoResume : userResume;
+
+  const updateActiveViewerResume = (next: Resume) => {
+    if (demoMode) {
+      setDemoResume(next);
+    } else {
+      setUserResume(next);
+      saveDraftResume(next);
+      setHasUserData(true);
+    }
+  };
 
   const runInstantPipeline = async (targetUser: string) => {
     const clean = targetUser.trim();
@@ -151,8 +194,10 @@ export default function HomePage() {
 
       setStage("compiling");
       setStatusMessage("Compiling Typst WASM into parse-safe 1-page PDF...");
-      setResume(synthJson.resume);
+      setUserResume(synthJson.resume);
       saveDraftResume(synthJson.resume);
+      setHasUserData(true);
+      setDemoMode(false);
       commitResumeSnapshot(synthJson.resume, {
         trigger: trimmedJd ? "tailor-jd" : "github-sync",
         message: trimmedJd
@@ -179,12 +224,8 @@ export default function HomePage() {
 
   const loadPersonaIntoPreview = (persona: PersonaBeforeAfterExample) => {
     playTactileClick("success");
-    setResume(persona.resume);
-    saveDraftResume(persona.resume);
-    commitResumeSnapshot(persona.resume, {
-      trigger: "persona",
-      message: `Loaded walkthrough: ${persona.personaName}`,
-    });
+    setDemoResume(persona.resume);
+    setDemoMode(true);
     setActivePersonaBanner(persona);
     setSelectedPersonaId(persona.id);
     setDigest(null);
@@ -199,8 +240,9 @@ export default function HomePage() {
     .flatMap((p) => p.highlights)
     .filter((h) => h.needsReview && !h.locked).length;
 
-  const openInStudio = (tab?: string) => {
-    saveDraftResume(resume);
+  const openInStudio = (tab?: string, resumeToEdit?: Resume) => {
+    const target = resumeToEdit ?? (hasUserData && demoMode ? userResume : resume);
+    saveDraftResume(target);
     router.push(tab ? `/studio?tab=${tab}` : "/studio");
   };
 
@@ -235,6 +277,7 @@ export default function HomePage() {
 
           {/* Recessed Command Input Deck */}
           <form
+            data-tour="hero-input"
             onSubmit={(e) => {
               e.preventDefault();
               void runInstantPipeline(usernameInput);
@@ -284,14 +327,16 @@ export default function HomePage() {
             ))}
           </div>
 
-          {/* Optional LinkedIn / Existing Resume PDF Seed */}
-          <div className="mx-auto max-w-2xl text-left space-y-2.5">
+          {/* Optional LinkedIn / Existing Resume PDF Seed & Pre-JD */}
+          <div data-tour="seed-and-jd" className="mx-auto max-w-2xl text-left space-y-2.5">
             <LinkedInDropzone
               onSeedImported={(seed) => {
                 setImportedSeed(seed);
-                const merged = mergeLinkedInSeedIntoResume(resume, seed);
-                setResume(merged);
+                const merged = mergeLinkedInSeedIntoResume(userResume, seed);
+                setUserResume(merged);
                 saveDraftResume(merged);
+                setHasUserData(true);
+                setDemoMode(false);
                 commitResumeSnapshot(merged, {
                   trigger: "linkedin-import",
                   message: `Imported LinkedIn / Resume seed (${merged.basics.name || "profile"})`,
@@ -299,68 +344,7 @@ export default function HomePage() {
               }}
             />
 
-            {/* Optional Target JD From Step 1 */}
-            <div className="skeuo-well rounded-xl border border-zinc-800 px-4 py-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileClick("toggle");
-                  setShowJdInput((prev) => !prev);
-                }}
-                aria-expanded={showJdInput}
-                className="flex w-full items-center justify-between gap-2 text-left"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Target className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                  <span className="text-xs font-semibold text-zinc-200 truncate">
-                    Optional: Target Job Description (Pre-tailor Repo Selection From Start)
-                  </span>
-                  {initialJd.trim() && (
-                    <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300 shrink-0">
-                      <span className="led-jewel led-emerald !h-1.5 !w-1.5" />
-                      JD ACTIVE
-                    </span>
-                  )}
-                </div>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
-                    showJdInput ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {showJdInput && (
-                <div className="drawer-unfold mt-2.5 space-y-2">
-                  <p className="text-[11px] text-zinc-400">
-                    Paste your target Job Description before clicking <span className="text-zinc-200">Draft Diff &amp; Compile PDF</span> so lower-star repos matching that role aren&apos;t dropped during initial mining.
-                  </p>
-                  <textarea
-                    rows={3}
-                    value={initialJd}
-                    onChange={(e) => {
-                      setInitialJd(e.target.value);
-                      saveInitialJobDescription(e.target.value);
-                    }}
-                    placeholder="e.g. Seeking Backend Engineer with Go, Kubernetes, Kafka, PostgreSQL, and Terraform..."
-                    className="skeuo-input w-full rounded-lg px-3 py-2 text-xs text-zinc-100 leading-relaxed"
-                  />
-                  {initialJd.trim() && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInitialJd("");
-                          saveInitialJobDescription("");
-                        }}
-                        className="font-mono text-[10px] text-zinc-400 hover:text-red-300"
-                      >
-                        Clear Target JD
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <TargetJdPanel value={initialJd} onChange={setInitialJd} />
           </div>
 
           {/* Pipeline Telemetry Strip */}
@@ -465,7 +449,7 @@ export default function HomePage() {
       {/* Split-Screen Live Workbench */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Reviewable Diff, Raw Signals, & 5 Synthetic Before/After Personas */}
-        <div className="lg:col-span-5 space-y-5">
+        <div data-tour="workbench-left" className="lg:col-span-5 space-y-5">
           <div className="skeuo-panel rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -594,9 +578,7 @@ export default function HomePage() {
                               playTactileClick("toggle");
                               const nextProjects = [...resume.projects];
                               nextProjects[pIdx] = { ...proj, visible: !proj.visible };
-                              const next = { ...resume, projects: nextProjects };
-                              setResume(next);
-                              saveDraftResume(next);
+                              updateActiveViewerResume({ ...resume, projects: nextProjects });
                             }}
                             title={proj.visible ? "Hide project from PDF" : "Include project in PDF"}
                             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors ${
@@ -633,9 +615,7 @@ export default function HomePage() {
                                       ...(h.locked ? {} : { claimWarning: undefined }),
                                     };
                                     nextProjects[pIdx] = { ...proj, highlights: nextHighlights };
-                                    const next = { ...resume, projects: nextProjects };
-                                    setResume(next);
-                                    saveDraftResume(next);
+                                    updateActiveViewerResume({ ...resume, projects: nextProjects });
                                   }}
                                   className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase transition-colors ${
                                     h.locked
@@ -840,7 +820,37 @@ export default function HomePage() {
         </div>
 
         {/* Right: Live Typst WASM PDF + X-Ray Compatibility Deck */}
-        <div className="lg:col-span-7 space-y-3">
+        <div data-tour="preview-deck" className="lg:col-span-7 space-y-3">
+          {!demoMode && !hasUserData && (
+            <div className="drawer-unfold skeuo-panel rounded-xl border-amber-500/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-zinc-300">
+                <strong className="text-amber-300 font-mono">DEMO OFF:</strong> No saved personal resume found yet — enter a GitHub username, drop a LinkedIn export, or open Studio to create yours.
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoMode(true)}
+                className="font-mono text-[11px] text-amber-300 hover:underline"
+              >
+                Flip Demo ON →
+              </button>
+            </div>
+          )}
+
+          {hasUserData && demoMode && !activePersonaBanner && (
+            <div className="drawer-unfold skeuo-panel rounded-xl border-amber-500/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-zinc-200">
+                <strong className="text-amber-300 font-mono">DEMO PREVIEW:</strong> Viewing sample showcase — your saved resume is safely untouched.
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoMode(false)}
+                className="font-mono text-[11px] text-emerald-300 hover:underline"
+              >
+                Switch Back to Your Resume →
+              </button>
+            </div>
+          )}
+
           {activePersonaBanner && (
             <div className="drawer-unfold skeuo-panel rounded-xl border-amber-500/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-zinc-200">
@@ -852,17 +862,31 @@ export default function HomePage() {
               </div>
               <button
                 type="button"
-                onClick={() => openInStudio()}
+                onClick={() => {
+                  commitResumeSnapshot(activePersonaBanner.resume, {
+                    trigger: "persona",
+                    message: `Used persona as Studio draft: ${activePersonaBanner.personaName}`,
+                  });
+                  openInStudio(undefined, activePersonaBanner.resume);
+                }}
                 className="font-mono text-[11px] text-emerald-300 hover:underline"
               >
-                Open in Studio →
+                Copy Into Studio →
               </button>
             </div>
           )}
           <TypstPreviewDeck
             resume={resume}
-            onChangeResume={setResume}
+            onChangeResume={updateActiveViewerResume}
             jobDescription={initialJd}
+            demoSwitch={{
+              active: demoMode,
+              hasUserData,
+              onToggle: () => {
+                setActivePersonaBanner(null);
+                setDemoMode((prev) => !prev);
+              },
+            }}
           />
         </div>
       </section>

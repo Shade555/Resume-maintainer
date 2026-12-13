@@ -98,7 +98,9 @@ jobs:
       </div>
 
       {/* 3-Mode AI Provider Switcher */}
-      <AIProviderSwitcher />
+      <div data-tour="settings-ai">
+        <AIProviderSwitcher />
+      </div>
 
       {/* Workspace Identity / GitHub OAuth */}
       <div className="skeuo-panel rounded-2xl p-5 space-y-4">

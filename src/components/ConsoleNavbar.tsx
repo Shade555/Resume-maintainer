@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Compass,
   Cpu,
   FileCode2,
   FolderGit2,
@@ -123,6 +124,16 @@ export function ConsoleNavbar() {
 
         {/* Right Telemetry & Switches */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("commitcv:start-tutorial"))}
+            title="Start interactive guided tour across CommitCV"
+            className="skeuo-btn rounded-lg px-2.5 py-1.5 text-xs text-sky-300 border-sky-400/35 hover:text-sky-200"
+          >
+            <Compass className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden sm:inline font-mono text-[11px]">Tutorial</span>
+          </button>
+
           {authStatus?.authenticated && authStatus.username ? (
             <Link
               href="/settings"

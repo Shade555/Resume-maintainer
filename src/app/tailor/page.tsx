@@ -184,7 +184,7 @@ export default function TailorPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div data-tour="tailor-workspace" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: JD Input & Match Telemetry */}
         <div className="lg:col-span-5 space-y-5">
           <div className="skeuo-panel rounded-2xl p-4 space-y-3">

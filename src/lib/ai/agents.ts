@@ -719,11 +719,13 @@ export async function diffAndProposeUpdates({
   providerLabel,
   currentResume,
   githubDigest,
+  jobDescription,
 }: {
   model: LanguageModel | null;
   providerLabel: string;
   currentResume: Resume;
   githubDigest: GitHubDigest;
+  jobDescription?: string;
 }): Promise<{ patch: ResumePatch; meta: AgentMetadata }> {
   const lockedIds = new Set<string>(currentResume.meta.lockedFieldIds ?? []);
   for (const w of currentResume.work) {
@@ -739,8 +741,23 @@ export async function diffAndProposeUpdates({
 
   if (!model) {
     const existingNames = new Set(currentResume.projects.map((p) => p.name.toLowerCase()));
-    const newRepos = githubDigest.repos.filter((r) => !existingNames.has(r.name.toLowerCase()));
-    const items: ResumePatch["items"] = newRepos.slice(0, 2).map((repo, i) => ({
+    const jdKeywords = extractJdKeywords(jobDescription);
+    const candidateRepos = githubDigest.repos.filter((r) => !existingNames.has(r.name.toLowerCase()));
+    const newRepos =
+      jdKeywords.length > 0
+        ? [...candidateRepos].sort((a, b) => {
+            const aScore = scoreTextAgainstJd(
+              `${a.name} ${a.description || ""} ${a.language || ""} ${a.topics.join(" ")} ${a.dependencies.join(" ")}`,
+              jdKeywords
+            );
+            const bScore = scoreTextAgainstJd(
+              `${b.name} ${b.description || ""} ${b.language || ""} ${b.topics.join(" ")} ${b.dependencies.join(" ")}`,
+              jdKeywords
+            );
+            return bScore - aScore || b.stars - a.stars;
+          })
+        : candidateRepos;
+    const items: ResumePatch["items"] = newRepos.slice(0, jdKeywords.length > 0 ? 3 : 2).map((repo, i) => ({
       id: `patch-proj-${Date.now()}-${i}`,
       section: "projects",
       action: "add",
@@ -791,7 +808,11 @@ export async function diffAndProposeUpdates({
     system: `${RESUME_WRITER_SYSTEM}
 You are proposing an incremental ResumePatch diff based on fresh GitHub activity.
 CRITICAL RULE: NEVER propose modifying or replacing any highlight whose ID is in LOCKED_HIGHLIGHT_IDS: ${JSON.stringify(Array.from(lockedIds))}.
-Only propose genuinely high-value additions (new repos, newly adopted stack keywords, or stronger rewrites for UNLOCKED bullets). Include a clear "reason" for every item.`,
+Only propose genuinely high-value additions (new repos, newly adopted stack keywords, or stronger rewrites for UNLOCKED bullets). Include a clear "reason" for every item.${
+      jobDescription
+        ? `\n\nTARGET JOB DESCRIPTION (prioritize matching repos & keywords from FRESH GITHUB DIGEST without inventing experience):\n${jobDescription}`
+        : ""
+    }`,
     prompt: `CURRENT RESUME:\n${JSON.stringify(currentResume, null, 2)}\n\nFRESH GITHUB DIGEST:\n${JSON.stringify(githubDigest, null, 2)}`,
   });
 

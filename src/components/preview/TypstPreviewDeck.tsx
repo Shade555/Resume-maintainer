@@ -38,6 +38,11 @@ interface TypstPreviewDeckProps {
   onPublish?: (pdfBytes: Uint8Array) => Promise<void>;
   publishing?: boolean;
   compactHeader?: boolean;
+  demoSwitch?: {
+    active: boolean;
+    hasUserData: boolean;
+    onToggle: () => void;
+  };
 }
 
 const THEMES: Array<{ id: ResumeTheme; label: string }> = [
@@ -56,6 +61,7 @@ export function TypstPreviewDeck({
   onPublish,
   publishing = false,
   compactHeader = false,
+  demoSwitch,
 }: TypstPreviewDeckProps) {
   const [viewMode, setViewMode] = useState<"pdf" | "xray">("pdf");
   const [compiling, setCompiling] = useState(false);
@@ -314,6 +320,48 @@ export function TypstPreviewDeck({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Status Telemetry LEDs */}
           <div className="flex flex-wrap items-center gap-2">
+            {demoSwitch && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={demoSwitch.active}
+                onClick={() => {
+                  playTactileClick("toggle");
+                  demoSwitch.onToggle();
+                }}
+                title={
+                  demoSwitch.active
+                    ? "Demo ON: Viewing sample showcase resume (flip OFF to view your saved resume)"
+                    : "Demo OFF: Viewing your latest saved resume (flip ON to preview sample demo)"
+                }
+                className={`skeuo-well flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px] border transition-colors ${
+                  demoSwitch.active
+                    ? "border-amber-500/45 text-amber-300"
+                    : "border-emerald-500/40 text-emerald-300"
+                }`}
+              >
+                <span
+                  className={`led-jewel !h-2 !w-2 ${
+                    demoSwitch.active ? "led-amber" : "led-emerald"
+                  }`}
+                />
+                <span>DEMO {demoSwitch.active ? "ON" : "OFF"}</span>
+                <span
+                  className={`inline-flex h-3.5 w-6 items-center rounded-full border p-0.5 transition-colors ${
+                    demoSwitch.active
+                      ? "bg-amber-500/30 border-amber-400/50 justify-end"
+                      : "bg-zinc-900 border-zinc-700 justify-start"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      demoSwitch.active ? "bg-amber-300" : "bg-zinc-400"
+                    }`}
+                  />
+                </span>
+              </button>
+            )}
+
             <div className="skeuo-well flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]">
               <span
                 className={`led-jewel !h-2 !w-2 ${

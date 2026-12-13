@@ -31,6 +31,31 @@ export function loadDraftResume(): Resume {
   }
 }
 
+/**
+ * Returns true if the browser already stores real user resume info (distinct from the Ada Lovelace demo
+ * and non-empty after any draft clear). Drives the homepage Demo Switch default ON/OFF state.
+ */
+export function hasSavedUserResume(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return false;
+    const draft = JSON.parse(raw) as Resume;
+    const hasContent = Boolean(
+      draft.basics?.name?.trim() ||
+        draft.basics?.email?.trim() ||
+        draft.basics?.github?.trim() ||
+        draft.work?.length ||
+        draft.projects?.length ||
+        draft.education?.length
+    );
+    if (!hasContent) return false;
+    return computeResumeHash(draft) !== computeResumeHash(DEFAULT_RESUME);
+  } catch {
+    return false;
+  }
+}
+
 export function saveDraftResume(resume: Resume): void {
   if (typeof window === "undefined") return;
   try {
