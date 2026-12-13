@@ -33,9 +33,9 @@ const TOUR_STEPS: TourStep[] = [
     route: "/",
     routeLabel: "Instant Demo (/)",
     target: "seed-and-jd",
-    title: "2. LinkedIn Export & Optional Step-1 Target JD",
-    body: "Drop your LinkedIn Save-to-PDF or Data Export .zip (zero scraping) to fill work history, education, and certifications. Expand the Target Job Description panel below it BEFORE mining so lower-star repos matching that job aren't skipped.",
-    tip: "Dropping someone else's LinkedIn export updates Name, Contact, Education & Work automatically.",
+    title: "2. Ephemeral LinkedIn Test & Optional Target JD PDF",
+    body: "You can test a LinkedIn Save-to-PDF / ZIP or upload/paste a Job Description PDF right here for a live demo run. Important: anything uploaded or generated on Instant Demo is NOT saved and disappears on reload — upload in Studio to save.",
+    tip: "Uploading your target JD PDF upfront lets the miner rank lower-star matching repos instead of dropping them.",
   },
   {
     id: "preview-deck",
@@ -71,8 +71,8 @@ const TOUR_STEPS: TourStep[] = [
     route: "/studio",
     routeLabel: "Studio -> Sync & Pre-JD",
     target: "studio-sync-controls",
-    title: "6. Incremental GitHub Sync, Pre-JD & Commits",
-    body: "Use the Optional Pre-Tailor Target JD well inside Studio plus 'Sync GitHub Diff' to check recent commits/releases against your target role. Patches display exact Before/After lines before you click Merge Patch.",
+    title: "6. Studio Saved Sync, JD PDF Upload & Commits",
+    body: "Only uploads and edits made here in Studio are saved. Drop your LinkedIn export or Target Job Description PDF here, then run 'Sync GitHub Diff' to inspect exact Before/After lines before merging.",
     tip: "Click 'Commit Snapshot' anytime to save a named checkpoint before experimenting.",
   },
   {

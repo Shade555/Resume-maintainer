@@ -32,11 +32,8 @@ import { SYNTHETIC_PERSONAS, type PersonaBeforeAfterExample } from "@/lib/schema
 import type { GitHubDigest, Resume } from "@/lib/schema/resume";
 import {
   buildAIHeaders,
-  commitResumeSnapshot,
   hasSavedUserResume,
   loadDraftResume,
-  loadInitialJobDescription,
-  saveDraftResume,
 } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
@@ -91,10 +88,6 @@ export default function HomePage() {
   const [initialJd, setInitialJd] = useState<string>("");
 
   useEffect(() => {
-    const savedJd = loadInitialJobDescription();
-    if (savedJd) {
-      setInitialJd(savedJd);
-    }
     const userExists = hasSavedUserResume();
     setHasUserData(userExists);
     if (userExists) {
@@ -109,12 +102,11 @@ export default function HomePage() {
   const resume = demoMode ? demoResume : userResume;
 
   const updateActiveViewerResume = (next: Resume) => {
+    // Instant Demo changes stay purely in memory and never overwrite saved Studio data
     if (demoMode) {
       setDemoResume(next);
     } else {
       setUserResume(next);
-      saveDraftResume(next);
-      setHasUserData(true);
     }
   };
 
@@ -152,24 +144,9 @@ export default function HomePage() {
         `Drafting reviewable resume diff from ${ingestJson.digest.repos.length} repositories...`
       );
 
-      // Preserve any LinkedIn/Resume seed imported on homepage or customized in Studio
-      const storedDraft = loadDraftResume();
-      setBaselineResume(storedDraft);
-      const hasCustomDraft =
-        storedDraft.basics.name !== DEFAULT_RESUME.basics.name &&
-        storedDraft.basics.email !== DEFAULT_RESUME.basics.email;
-      const seedPayload: Partial<Resume> | undefined =
-        importedSeed ??
-        (hasCustomDraft
-          ? {
-              meta: storedDraft.meta,
-              basics: storedDraft.basics,
-              work: storedDraft.work,
-              education: storedDraft.education,
-              leadership: storedDraft.leadership,
-              achievements: storedDraft.achievements,
-            }
-          : undefined);
+      // Use only any in-memory seed uploaded during this Instant Demo session (never overwrite or pull Studio)
+      setBaselineResume(EMPTY_USER_RESUME);
+      const seedPayload: Partial<Resume> | undefined = importedSeed ?? undefined;
 
       const synthRes = await fetch("/api/ai/synthesize", {
         method: "POST",
@@ -194,16 +171,8 @@ export default function HomePage() {
 
       setStage("compiling");
       setStatusMessage("Compiling Typst WASM into parse-safe 1-page PDF...");
-      setUserResume(synthJson.resume);
-      saveDraftResume(synthJson.resume);
-      setHasUserData(true);
-      setDemoMode(false);
-      commitResumeSnapshot(synthJson.resume, {
-        trigger: trimmedJd ? "tailor-jd" : "github-sync",
-        message: trimmedJd
-          ? `Synced @${ingestJson.digest.username} (pre-tailored to JD)`
-          : `Synced @${ingestJson.digest.username} (${ingestJson.digest.repos.length} repos)`,
-      });
+      setDemoResume(synthJson.resume);
+      setDemoMode(true);
       setActivePersonaBanner(null);
       setLeftTab("diff");
       setProviderUsed(
@@ -240,9 +209,7 @@ export default function HomePage() {
     .flatMap((p) => p.highlights)
     .filter((h) => h.needsReview && !h.locked).length;
 
-  const openInStudio = (tab?: string, resumeToEdit?: Resume) => {
-    const target = resumeToEdit ?? (hasUserData && demoMode ? userResume : resume);
-    saveDraftResume(target);
+  const openInStudio = (tab?: string) => {
     router.push(tab ? `/studio?tab=${tab}` : "/studio");
   };
 
@@ -330,21 +297,17 @@ export default function HomePage() {
           {/* Optional LinkedIn / Existing Resume PDF Seed & Pre-JD */}
           <div data-tour="seed-and-jd" className="mx-auto max-w-2xl text-left space-y-2.5">
             <LinkedInDropzone
+              demoOnlyNotice={true}
               onSeedImported={(seed) => {
                 setImportedSeed(seed);
-                const merged = mergeLinkedInSeedIntoResume(userResume, seed);
-                setUserResume(merged);
-                saveDraftResume(merged);
-                setHasUserData(true);
-                setDemoMode(false);
-                commitResumeSnapshot(merged, {
-                  trigger: "linkedin-import",
-                  message: `Imported LinkedIn / Resume seed (${merged.basics.name || "profile"})`,
-                });
+                const base = demoResume === DEFAULT_RESUME ? EMPTY_USER_RESUME : demoResume;
+                const merged = mergeLinkedInSeedIntoResume(base, seed);
+                setDemoResume(merged);
+                setDemoMode(true);
               }}
             />
 
-            <TargetJdPanel value={initialJd} onChange={setInitialJd} />
+            <TargetJdPanel value={initialJd} onChange={setInitialJd} persist={false} />
           </div>
 
           {/* Pipeline Telemetry Strip */}
@@ -408,32 +371,31 @@ export default function HomePage() {
       {stage === "done" && (
         <div className="skeuo-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border-amber-500/40">
           <div className="flex items-center gap-3">
-            <span className="led-jewel led-emerald" />
+            <span className="led-jewel led-amber" />
             <div>
               <div className="text-sm font-bold text-zinc-100">
-                Resume compiled for @{resume.basics.github}!
+                Instant Demo compiled for @{resume.basics.github} (Temporary Preview)
               </div>
               <div className="text-xs text-zinc-400">
-                Name &amp; contact (<span className="text-zinc-200">{resume.basics.name || "edit"}</span> ·{" "}
-                <span className="font-mono text-zinc-300">{resume.basics.email}</span>) live under{" "}
-                <strong className="text-amber-300">Studio → Basics</strong>; snapshot saved to History.
+                <strong className="text-amber-300">Not saved:</strong> Everything tested on Instant Demo is erased once you reload or restart the website —{" "}
+                <strong className="text-emerald-300">upload &amp; edit in Studio</strong> to save permanently.
               </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <TactileButton size="sm" onClick={() => openInStudio("basics")}>
               <UserCog className="h-3.5 w-3.5 text-amber-400" />
-              <span>Edit Name &amp; Basics</span>
+              <span>Studio → Basics</span>
             </TactileButton>
             <TactileButton size="sm" onClick={() => openInStudio("history")}>
               <History className="h-3.5 w-3.5 text-emerald-400" />
               <span>History</span>
             </TactileButton>
             <TactileButton variant="amber" size="sm" onClick={() => openInStudio()}>
-              <span>Open in Studio</span>
+              <span>Upload &amp; Save in Studio</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </TactileButton>
-            <Link href="/tailor" onClick={() => saveDraftResume(resume)}>
+            <Link href="/tailor">
               <TactileButton size="sm">Tailor to Job</TactileButton>
             </Link>
             <a href={repoUrl} target="_blank" rel="noreferrer">
@@ -862,16 +824,10 @@ export default function HomePage() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  commitResumeSnapshot(activePersonaBanner.resume, {
-                    trigger: "persona",
-                    message: `Used persona as Studio draft: ${activePersonaBanner.personaName}`,
-                  });
-                  openInStudio(undefined, activePersonaBanner.resume);
-                }}
+                onClick={() => openInStudio()}
                 className="font-mono text-[11px] text-emerald-300 hover:underline"
               >
-                Copy Into Studio →
+                Open Studio Workspace →
               </button>
             </div>
           )}

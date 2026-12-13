@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { CheckCircle2, GitBranch, Loader2, Save, Sparkles, Target } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { CheckCircle2, FileText, GitBranch, Loader2, Save, Sparkles, Target, Upload } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
+import { extractJobDescriptionFromFile } from "@/lib/pdf/extract-jd";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import type { Resume, TailorAnalysis } from "@/lib/schema/resume";
 import {
@@ -23,6 +24,9 @@ export default function TailorPage() {
     "We are seeking a Senior Full-Stack & Systems Engineer experienced in TypeScript, Next.js, PostgreSQL, Docker, WebAssembly, and CI/CD automation (GitHub Actions) to build low-latency developer tools."
   );
   const [loading, setLoading] = useState(false);
+  const [parsingJdPdf, setParsingJdPdf] = useState(false);
+  const [jdFileNote, setJdFileNote] = useState<string | null>(null);
+  const jdFileInputRef = useRef<HTMLInputElement | null>(null);
   const [analysis, setAnalysis] = useState<TailorAnalysis | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -188,9 +192,57 @@ export default function TailorPage() {
         {/* Left: JD Input & Match Telemetry */}
         <div className="lg:col-span-5 space-y-5">
           <div className="skeuo-panel rounded-2xl p-4 space-y-3">
-            <label className="block font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
-              Target Job Description
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
+                Target Job Description
+              </label>
+              <div>
+                <input
+                  ref={jdFileInputRef}
+                  type="file"
+                  accept=".pdf,.txt,.md"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    setParsingJdPdf(true);
+                    setError(null);
+                    setJdFileNote(null);
+                    try {
+                      const { text, pageCount } = await extractJobDescriptionFromFile(file);
+                      setJobDescription(text);
+                      saveInitialJobDescription(text);
+                      setJdFileNote(`Loaded ${file.name}${pageCount ? ` (${pageCount}p)` : ""}`);
+                      playTactileClick("success");
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to parse JD file");
+                    } finally {
+                      setParsingJdPdf(false);
+                    }
+                  }}
+                />
+                <TactileButton
+                  size="sm"
+                  type="button"
+                  disabled={parsingJdPdf}
+                  onClick={() => jdFileInputRef.current?.click()}
+                >
+                  {parsingJdPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  <span>{parsingJdPdf ? "Reading PDF..." : "Upload JD PDF"}</span>
+                </TactileButton>
+              </div>
+            </div>
+            {jdFileNote && (
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-300">
+                <FileText className="h-3 w-3 shrink-0" />
+                <span>{jdFileNote}</span>
+              </div>
+            )}
             <textarea
               rows={9}
               value={jobDescription}

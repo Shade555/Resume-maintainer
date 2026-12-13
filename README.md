@@ -121,9 +121,9 @@ Each subsystem below is implemented and wired end-to-end in this repository.
   - **Physical Hardware Aesthetic:** Brushed anodized slate chassis, recessed instrument wells, corner screw rivets, glowing emerald/amber/red LED jewels, sculpted beveled keycap buttons with physical depress travel (`translateY(3px)`), hit-target stabilizers, and Web Audio API synthesized mechanical switch clicks (with a navbar mute toggle).
   - **4 Dedicated Workspaces & Guided Tour:**
     - **Navbar `Tutorial` Button (`GuidedTutorial`):** Interactive 9-step walkthrough that automatically navigates across routes, spotlights each module, explains controls in dialogue cards, and offers an instant **`End Tutorial`** exit (`Esc`) on every step.
-    - `/` — Zero-login GitHub instant demo, smart **Demo ON/OFF Switch** (defaults `ON` for new visitors, defaults `OFF` once your own resume is saved), optional Step-1 Target Job Description pre-tailoring, reviewable diff workbench, and 5 before/after synthetic personas.
-    - `/studio` — Split-screen Basics/Work/Projects/History workbench, optional Pre-Tailor Target JD input feeding **Sync GitHub Diff** & live X-Ray checks, bullet provenance & lock latches, Git-style resume version snapshots (`Commit` / `Diff` / `Checkout`), LinkedIn PDF/ZIP dropzone, and live WASM PDF preview.
-    - `/tailor` — Non-destructive Job Description branching (auto-synced with Step-1 & Studio JD), keyword alignment telemetry, and versioned variant saving without mutating `master`.
+    - `/` — Ephemeral Instant Demo sandbox (nothing uploaded or generated here is saved across reloads), smart **Demo ON/OFF Switch**, optional Step-1 Target JD PDF/text pre-tailoring, reviewable diff workbench, and 5 before/after synthetic personas.
+    - `/studio` — Persistent Resume Workbench (only Studio saves to localStorage/DB): split-screen Basics/Work/Projects/History editor, optional Pre-Tailor Target JD PDF/text input, bullet provenance & lock latches, Git-style resume version snapshots (`Commit` / `Diff` / `Checkout`), LinkedIn PDF/ZIP dropzone, and live WASM PDF preview.
+    - `/tailor` — Non-destructive Job Description branching with PDF/text JD upload, keyword alignment telemetry, and versioned variant saving without mutating `master`.
     - `/settings` — 3-mode AI provider switcher, workspace/OAuth sign-in, Chrome extension token, and `.github/workflows/commitcv.yml` generator.
 
 ### 7. Persistence, Auth, Permanent PDFs & Dynamic SVG Badges

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { CheckCircle2, FileArchive, FileText, Info, Loader2, Upload, X } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, CheckCircle2, FileArchive, FileText, Info, Loader2, Upload, X } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import type { Resume } from "@/lib/schema/resume";
 import { buildAIHeaders } from "@/lib/ui/client-store";
@@ -9,9 +10,10 @@ import { playTactileClick } from "@/lib/ui/sound";
 
 interface LinkedInDropzoneProps {
   onSeedImported: (seed: Partial<Resume>, stats: { source: string; workCount: number; educationCount: number; skillCount: number }) => void;
+  demoOnlyNotice?: boolean;
 }
 
-export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
+export function LinkedInDropzone({ onSeedImported, demoOnlyNotice = false }: LinkedInDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -93,9 +95,19 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
             <span>Import Existing Resume PDF, LinkedIn Save-to-PDF, or Export ZIP</span>
           </div>
           <p className="text-[11px] text-zinc-400">
-            Zero scraping: drop a Resume PDF or LinkedIn export to update Name, Contact, Education, Work &amp; Certifications automatically (locked bullets stay protected; edit details anytime in{" "}
-            <span className="text-zinc-200 font-medium">Studio → Basics</span>).
+            Zero scraping: drop a Resume PDF or LinkedIn export to populate Education, Experience, Leadership &amp; Certifications automatically{demoOnlyNotice ? "." : " (saved locally in Studio; edit Name & Contact under Studio → Basics)."}
           </p>
+          {demoOnlyNotice && (
+            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Instant Demo Sandbox:</strong> Info uploaded or generated here is <strong>not saved</strong> and is erased once you reload or restart the website.{" "}
+                <Link href="/studio" className="font-semibold text-emerald-300 underline hover:text-emerald-200">
+                  Upload in Studio page to save →
+                </Link>
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
