@@ -231,6 +231,7 @@ export function TypstPreviewDeck({
   };
 
   const downloadLatex = () => {
+    playTactileClick("press");
     const tex = exportResumeToLatex(resume);
     const blob = new Blob([tex], { type: "application/x-tex;charset=utf-8" });
     const url = URL.createObjectURL(blob);

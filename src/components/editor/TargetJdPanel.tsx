@@ -120,7 +120,10 @@ export function TargetJdPanel({
         <button
           type="button"
           disabled={parsingPdf}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            playTactileClick("press");
+            fileInputRef.current?.click();
+          }}
           className="skeuo-btn rounded-lg px-2 py-1 font-mono text-[10px] text-amber-300 shrink-0"
           title="Upload a Job Description PDF, TXT, or MD file"
         >
@@ -176,6 +179,7 @@ export function TargetJdPanel({
               <button
                 type="button"
                 onClick={() => {
+                  playTactileClick("toggle");
                   applyValue("");
                   setUploadNote(null);
                   setUploadError(null);

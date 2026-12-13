@@ -126,7 +126,10 @@ export function ConsoleNavbar() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new Event("commitcv:start-tutorial"))}
+            onClick={() => {
+              playTactileClick("toggle");
+              window.dispatchEvent(new Event("commitcv:start-tutorial"));
+            }}
             title="Start interactive guided tour across CommitCV"
             className="skeuo-btn rounded-lg px-2.5 py-1.5 text-xs text-sky-300 border-sky-400/35 hover:text-sky-200"
           >

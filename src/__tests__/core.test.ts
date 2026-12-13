@@ -32,6 +32,7 @@ import { DEFAULT_RESUME } from "../lib/schema/default-resume";
 import { SYNTHETIC_PERSONAS } from "../lib/schema/examples";
 import { ResumeSchema } from "../lib/schema/resume";
 import { computeResumeDiff, computeResumeHash } from "../lib/schema/version-history";
+import { playTactileClick, setSoundEnabled } from "../lib/ui/sound";
 
 describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
   it("validates DEFAULT_RESUME and preserves locked flags", () => {
@@ -394,5 +395,80 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
     const diffs = computeResumeDiff(DEFAULT_RESUME, modifiedResume);
     expect(diffs.some((d) => d.section === "basics" && d.text.includes("Updated Candidate"))).toBe(true);
     expect(diffs.some((d) => d.section === "template" && d.text.includes("jake-ats"))).toBe(true);
+  });
+});
+
+describe("Mechanical Sound Synthesizer", () => {
+  it("resumes suspended AudioContext and schedules repeated clicks reliably", async () => {
+    const started: number[] = [];
+    const filterTypes: string[] = [];
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+
+    class MockAudioContext {
+      state: AudioContextState = "suspended";
+      currentTime = 1.0;
+      destination = {};
+      resume = async () => {
+        this.state = "running";
+      };
+      createOscillator = () => ({
+        type: "triangle",
+        onended: null as null | (() => void),
+        frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+        connect: () => {},
+        disconnect: () => {},
+        start: (t: number) => started.push(t),
+        stop: () => {},
+      });
+      createGain = () => ({
+        gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+        connect: () => {},
+        disconnect: () => {},
+      });
+      createBiquadFilter = () => {
+        const node = {
+          type: "lowpass",
+          frequency: { setValueAtTime: () => {} },
+          Q: { setValueAtTime: () => {} },
+          connect: () => {},
+          disconnect: () => {},
+        };
+        Object.defineProperty(node, "type", {
+          get: () => "lowpass",
+          set: (v: string) => filterTypes.push(v),
+        });
+        return node;
+      };
+    }
+
+    (globalThis as { window: unknown }).window = {
+      AudioContext: MockAudioContext,
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      },
+      addEventListener: () => {},
+    };
+
+    try {
+      setSoundEnabled(true);
+      playTactileClick("press"); // resumes suspended context asynchronously
+      await new Promise((r) => setTimeout(r, 15));
+      playTactileClick("press");
+      playTactileClick("toggle");
+      playTactileClick("latch");
+      playTactileClick("success");
+      // First press (2 oscs) + second press (2 oscs) + toggle + latch + success = 7 scheduled starts
+      expect(started.length).toBeGreaterThanOrEqual(7);
+      expect(filterTypes.every((t) => t === "lowpass")).toBe(true);
+
+      const countBeforeMute = started.length;
+      setSoundEnabled(false);
+      playTactileClick("press");
+      expect(started.length).toBe(countBeforeMute);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });

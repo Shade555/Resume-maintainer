@@ -316,6 +316,40 @@ function extractNumericClaims(text: string): string[] {
   return matches ? Array.from(new Set(matches.map((m) => m.trim()))) : [];
 }
 
+function buildSourceGroundingBlob(
+  githubDigest: GitHubDigest,
+  extra?: Partial<Resume> | Resume | null
+): string {
+  const cleanRepos = githubDigest.repos.map((r) => ({
+    name: r.name,
+    description: r.description,
+    stars: r.stars,
+    forks: r.forks,
+    readmeExcerpt: r.readmeExcerpt,
+    dependencies: r.dependencies,
+    latestRelease: r.latestRelease?.tagName,
+    recentMergedPrs: r.recentMergedPrs,
+    recentCommits: r.recentCommits,
+  }));
+  return JSON.stringify({
+    bio: githubDigest.bio,
+    publicRepos: githubDigest.publicRepos,
+    followers: githubDigest.followers,
+    repos: cleanRepos,
+    extra: extra ?? null,
+  }).toLowerCase();
+}
+
+function findUngroundedNumericClaims(text: string, sourceBlob: string): string[] {
+  return extractNumericClaims(text).filter((claim) => {
+    if (sourceBlob.includes(claim.toLowerCase())) return false;
+    const digitsOnly = claim.match(/\d+(?:\.\d+)?/)?.[0];
+    if (!digitsOnly) return true;
+    const escaped = digitsOnly.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return !new RegExp(`(?:^|[^\\d])${escaped}(?:$|[^\\d])`).test(sourceBlob);
+  });
+}
+
 /**
  * Grounds AI/GitHub-synthesized bullets with explicit repository evidence citations
  * and flags any quantitative claims not found in the raw GitHub/LinkedIn source text.
@@ -325,10 +359,7 @@ export function auditGeneratedResumeClaims(
   githubDigest: GitHubDigest,
   linkedinSeed?: Partial<Resume>
 ): Resume {
-  const sourceBlob = JSON.stringify({
-    digest: githubDigest,
-    seed: linkedinSeed ?? null,
-  }).toLowerCase();
+  const sourceBlob = buildSourceGroundingBlob(githubDigest, linkedinSeed);
 
   const repoLookup = new Map(
     githubDigest.repos.map((r) => [r.name.toLowerCase(), r])
@@ -344,11 +375,7 @@ export function auditGeneratedResumeClaims(
       };
     }
 
-    const numericClaims = extractNumericClaims(h.text);
-    const ungrounded = numericClaims.filter((claim) => {
-      const digitsOnly = claim.match(/\d+(?:\.\d+)?/)?.[0] ?? claim;
-      return !sourceBlob.includes(claim.toLowerCase()) && !sourceBlob.includes(digitsOnly);
-    });
+    const ungrounded = findUngroundedNumericClaims(h.text, sourceBlob);
 
     const isSeedLinkedIn = h.source === "linkedin";
     return {
@@ -816,15 +843,12 @@ Only propose genuinely high-value additions (new repos, newly adopted stack keyw
     prompt: `CURRENT RESUME:\n${JSON.stringify(currentResume, null, 2)}\n\nFRESH GITHUB DIGEST:\n${JSON.stringify(githubDigest, null, 2)}`,
   });
 
+  const sourceBlob = buildSourceGroundingBlob(githubDigest, currentResume);
   const auditedPatch: ResumePatch = {
     ...patch,
     items: patch.items.map((item) => {
-      const sourceBlob = JSON.stringify({ githubDigest, currentResume }).toLowerCase();
       const checkHighlight = (h: Highlight): Highlight => {
-        const claims = extractNumericClaims(h.text).filter((c) => {
-          const digits = c.match(/\d+(?:\.\d+)?/)?.[0] ?? c;
-          return !sourceBlob.includes(c.toLowerCase()) && !sourceBlob.includes(digits);
-        });
+        const claims = findUngroundedNumericClaims(h.text, sourceBlob);
         return {
           ...h,
           needsReview: true,

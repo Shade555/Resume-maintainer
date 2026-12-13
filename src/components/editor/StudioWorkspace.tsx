@@ -439,10 +439,8 @@ export function StudioWorkspace() {
           </TactileButton>
           <TactileButton
             size="sm"
-            onClick={() => {
-              playTactileClick("toggle");
-              setActiveTab("history");
-            }}
+            sound="toggle"
+            onClick={() => setActiveTab("history")}
           >
             <History className="h-3.5 w-3.5 text-amber-400" />
             <span>History ({history.length})</span>

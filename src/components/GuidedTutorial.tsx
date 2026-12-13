@@ -120,8 +120,8 @@ export function GuidedTutorial() {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
 
-  const closeTutorial = useCallback(() => {
-    playTactileClick("toggle");
+  const closeTutorial = useCallback((withSound = false) => {
+    if (withSound) playTactileClick("toggle");
     setActive(false);
     setRect(null);
   }, []);
@@ -131,13 +131,12 @@ export function GuidedTutorial() {
   // Start event listener & Esc key instant exit
   useEffect(() => {
     const onStart = () => {
-      playTactileClick("success");
       setStepIdx(0);
       setActive(true);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && active) {
-        closeTutorial();
+        closeTutorial(true);
       }
     };
     window.addEventListener("commitcv:start-tutorial", onStart);
@@ -256,7 +255,7 @@ export function GuidedTutorial() {
 
           <button
             type="button"
-            onClick={closeTutorial}
+            onClick={() => closeTutorial(true)}
             className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-red-200 hover:bg-red-500/25 transition-colors shrink-0"
             title="Exit guided tutorial immediately (Esc)"
           >
@@ -305,32 +304,28 @@ export function GuidedTutorial() {
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <TactileButton
             size="sm"
+            sound="toggle"
             disabled={isFirst}
-            onClick={() => {
-              playTactileClick("toggle");
-              setStepIdx((prev) => Math.max(0, prev - 1));
-            }}
+            onClick={() => setStepIdx((prev) => Math.max(0, prev - 1))}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back</span>
           </TactileButton>
 
           <div className="flex items-center gap-2">
-            <TactileButton size="sm" onClick={closeTutorial}>
+            <TactileButton size="sm" sound="toggle" onClick={() => closeTutorial(false)}>
               <span>End</span>
             </TactileButton>
             {isLast ? (
-              <TactileButton size="sm" variant="emerald" onClick={closeTutorial}>
+              <TactileButton size="sm" variant="emerald" sound="success" onClick={() => closeTutorial(false)}>
                 <span>Finish Tour</span>
               </TactileButton>
             ) : (
               <TactileButton
                 size="sm"
                 variant="amber"
-                onClick={() => {
-                  playTactileClick("toggle");
-                  setStepIdx((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1));
-                }}
+                sound="toggle"
+                onClick={() => setStepIdx((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1))}
               >
                 <span>Next Step</span>
                 <ArrowRight className="h-3.5 w-3.5" />
