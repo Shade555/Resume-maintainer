@@ -1,5 +1,6 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
+import { extractJdKeywords, scoreTextAgainstJd } from "@/lib/ingest/github";
 import {
   buildNormalizedSkillCategories,
   normalizeProjectStack,
@@ -432,9 +433,27 @@ function extractReadmeFeatureSentences(readmeExcerpt: string | undefined): strin
  */
 export function deterministicSynthesizeFromGitHub(
   digest: GitHubDigest,
-  existingSeed?: Partial<Resume>
+  existingSeed?: Partial<Resume>,
+  jobDescription?: string
 ): Resume {
-  const projects: ProjectEntry[] = digest.repos.slice(0, 4).map((repo, idx) => {
+  const jdKeywords = extractJdKeywords(jobDescription);
+  const prioritizedRepos =
+    jdKeywords.length > 0
+      ? [...digest.repos].sort((a, b) => {
+          const aScore = scoreTextAgainstJd(
+            `${a.name} ${a.description || ""} ${a.language || ""} ${a.topics.join(" ")} ${a.dependencies.join(" ")} ${a.readmeExcerpt || ""}`,
+            jdKeywords
+          );
+          const bScore = scoreTextAgainstJd(
+            `${b.name} ${b.description || ""} ${b.language || ""} ${b.topics.join(" ")} ${b.dependencies.join(" ")} ${b.readmeExcerpt || ""}`,
+            jdKeywords
+          );
+          if (bScore !== aScore) return bScore - aScore;
+          return b.stars - a.stars;
+        })
+      : digest.repos;
+
+  const projects: ProjectEntry[] = prioritizedRepos.slice(0, 4).map((repo, idx) => {
     const stack = normalizeProjectStack(repo.language, repo.dependencies, repo.topics);
     const cleanedDesc = repo.description ? cleanArtifactText(repo.description).replace(/\.$/, "") : "";
     const subtitle = deriveProjectSubtitle(repo.description);
@@ -579,15 +598,17 @@ export async function synthesizeResumeFromSources({
   providerLabel,
   githubDigest,
   linkedinSeed,
+  jobDescription,
 }: {
   model: LanguageModel | null;
   providerLabel: string;
   githubDigest: GitHubDigest;
   linkedinSeed?: Partial<Resume>;
+  jobDescription?: string;
 }): Promise<{ resume: Resume; meta: AgentMetadata }> {
   if (!model) {
     return {
-      resume: deterministicSynthesizeFromGitHub(githubDigest, linkedinSeed),
+      resume: deterministicSynthesizeFromGitHub(githubDigest, linkedinSeed, jobDescription),
       meta: {
         providerLabel,
         usedFallback: true,
@@ -602,7 +623,7 @@ export async function synthesizeResumeFromSources({
       schema: ResumeSchema,
       coerce: coerceResumeLikePayload,
       system: RESUME_WRITER_SYSTEM,
-      prompt: `Generate a complete 1-page ATS resume JSON from these sources using the exact keys:
+      prompt: `Generate a complete 1-page parse-safe resume JSON from these sources using the exact keys:
 {
   "meta": { "theme": "ats-2026", "careerStage": "entry", "targetPageCount": 1, "showEmptySections": true, "lastSyncedAt": "...", "lockedFieldIds": [] },
   "basics": { "name": "", "label": "", "email": "", "phone": "", "location": "", "url": "", "github": "", "linkedin": "", "summary": "" },
@@ -614,7 +635,11 @@ export async function synthesizeResumeFromSources({
   "achievements": [{ "id": "ach-1", "title": "", "issuer": "", "date": "", "description": "" }]
 }
 
-Keep top 3-4 highest-signal projects (clean 3-6 word subtitle, normalized stack names, 2-3 cohesive XYZ bullets, NO raw commit strings). Always write a strong 2-3 sentence basics.summary, preserve any linkedinSeed work/education/leadership/achievements, and map GitHub organizations into leadership when relevant.
+Keep top 3-4 highest-signal projects (clean 3-6 word subtitle, normalized stack names, 2-3 cohesive XYZ bullets, NO raw commit strings). Always write a strong 2-3 sentence basics.summary, preserve any linkedinSeed work/education/leadership/achievements, and map GitHub organizations into leadership when relevant.${
+        jobDescription
+          ? `\n\nINITIAL TARGET JOB DESCRIPTION (prioritize choosing the 3-4 repositories & genuine stack keywords from GITHUB DIGEST that best fit this role — never drop a matching project solely due to lower star count, and never fabricate skills/metrics):\n${jobDescription}`
+          : ""
+      }
 
 GITHUB DIGEST:
 ${JSON.stringify(githubDigest, null, 2)}
@@ -679,7 +704,7 @@ ${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
     };
   } catch (err) {
     return {
-      resume: deterministicSynthesizeFromGitHub(githubDigest, linkedinSeed),
+      resume: deterministicSynthesizeFromGitHub(githubDigest, linkedinSeed, jobDescription),
       meta: {
         providerLabel,
         usedFallback: true,

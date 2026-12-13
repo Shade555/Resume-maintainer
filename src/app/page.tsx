@@ -1,23 +1,27 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
   Eye,
   EyeOff,
   FolderGit2,
   GitCompare,
   GitPullRequest,
+  History,
   Lock,
   ShieldCheck,
   Sparkles,
   Star,
+  Target,
   Terminal,
   Unlock,
+  UserCog,
   Zap,
 } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
@@ -27,7 +31,14 @@ import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import { SYNTHETIC_PERSONAS, type PersonaBeforeAfterExample } from "@/lib/schema/examples";
 import type { GitHubDigest, Resume } from "@/lib/schema/resume";
-import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
+import {
+  buildAIHeaders,
+  commitResumeSnapshot,
+  loadDraftResume,
+  loadInitialJobDescription,
+  saveDraftResume,
+  saveInitialJobDescription,
+} from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 const PRESET_DEVS = [
@@ -54,20 +65,38 @@ export default function HomePage() {
   const [leftTab, setLeftTab] = useState<LeftPaneTab>("personas");
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(SYNTHETIC_PERSONAS[0]!.id);
   const [activePersonaBanner, setActivePersonaBanner] = useState<PersonaBeforeAfterExample | null>(null);
+  const [initialJd, setInitialJd] = useState<string>("");
+  const [showJdInput, setShowJdInput] = useState<boolean>(false);
+
+  useEffect(() => {
+    const savedJd = loadInitialJobDescription();
+    if (savedJd) {
+      setInitialJd(savedJd);
+    }
+  }, []);
 
   const runInstantPipeline = async (targetUser: string) => {
     const clean = targetUser.trim();
     if (!clean) return;
+    const trimmedJd = initialJd.trim();
     setUsernameInput(clean);
     setErrorMsg(null);
     setStage("mining");
-    setStatusMessage(`Mining pinned repos, orgs, manifests & PRs for @${clean}...`);
+    setStatusMessage(
+      trimmedJd
+        ? `Mining & ranking @${clean}'s repos against your Target Job Description...`
+        : `Mining pinned repos, orgs, manifests & PRs for @${clean}...`
+    );
 
     try {
       const ingestRes = await fetch("/api/ingest/github", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: clean, maxRepos: 6 }),
+        body: JSON.stringify({
+          username: clean,
+          maxRepos: trimmedJd ? 8 : 6,
+          ...(trimmedJd ? { jobDescription: trimmedJd } : {}),
+        }),
       });
       const ingestJson = (await ingestRes.json()) as { digest?: GitHubDigest; error?: string };
       if (!ingestRes.ok || !ingestJson.digest) {
@@ -108,6 +137,7 @@ export default function HomePage() {
         body: JSON.stringify({
           digest: ingestJson.digest,
           ...(seedPayload ? { linkedinSeed: seedPayload } : {}),
+          ...(trimmedJd ? { jobDescription: trimmedJd } : {}),
         }),
       });
       const synthJson = (await synthRes.json()) as {
@@ -123,6 +153,12 @@ export default function HomePage() {
       setStatusMessage("Compiling Typst WASM into parse-safe 1-page PDF...");
       setResume(synthJson.resume);
       saveDraftResume(synthJson.resume);
+      commitResumeSnapshot(synthJson.resume, {
+        trigger: trimmedJd ? "tailor-jd" : "github-sync",
+        message: trimmedJd
+          ? `Synced @${ingestJson.digest.username} (pre-tailored to JD)`
+          : `Synced @${ingestJson.digest.username} (${ingestJson.digest.repos.length} repos)`,
+      });
       setActivePersonaBanner(null);
       setLeftTab("diff");
       setProviderUsed(
@@ -145,6 +181,10 @@ export default function HomePage() {
     playTactileClick("success");
     setResume(persona.resume);
     saveDraftResume(persona.resume);
+    commitResumeSnapshot(persona.resume, {
+      trigger: "persona",
+      message: `Loaded walkthrough: ${persona.personaName}`,
+    });
     setActivePersonaBanner(persona);
     setSelectedPersonaId(persona.id);
     setDigest(null);
@@ -159,9 +199,9 @@ export default function HomePage() {
     .flatMap((p) => p.highlights)
     .filter((h) => h.needsReview && !h.locked).length;
 
-  const openInStudio = () => {
+  const openInStudio = (tab?: string) => {
     saveDraftResume(resume);
-    router.push("/studio");
+    router.push(tab ? `/studio?tab=${tab}` : "/studio");
   };
 
   const repoUrl = process.env.NEXT_PUBLIC_GITHUB_REPO || "https://github.com/Shade555/Resume-maintainer";
@@ -245,15 +285,82 @@ export default function HomePage() {
           </div>
 
           {/* Optional LinkedIn / Existing Resume PDF Seed */}
-          <div className="mx-auto max-w-2xl text-left">
+          <div className="mx-auto max-w-2xl text-left space-y-2.5">
             <LinkedInDropzone
               onSeedImported={(seed) => {
                 setImportedSeed(seed);
                 const merged = mergeLinkedInSeedIntoResume(resume, seed);
                 setResume(merged);
                 saveDraftResume(merged);
+                commitResumeSnapshot(merged, {
+                  trigger: "linkedin-import",
+                  message: `Imported LinkedIn / Resume seed (${merged.basics.name || "profile"})`,
+                });
               }}
             />
+
+            {/* Optional Target JD From Step 1 */}
+            <div className="skeuo-well rounded-xl border border-zinc-800 px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileClick("toggle");
+                  setShowJdInput((prev) => !prev);
+                }}
+                aria-expanded={showJdInput}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Target className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                  <span className="text-xs font-semibold text-zinc-200 truncate">
+                    Optional: Target Job Description (Pre-tailor Repo Selection From Start)
+                  </span>
+                  {initialJd.trim() && (
+                    <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300 shrink-0">
+                      <span className="led-jewel led-emerald !h-1.5 !w-1.5" />
+                      JD ACTIVE
+                    </span>
+                  )}
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
+                    showJdInput ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {showJdInput && (
+                <div className="drawer-unfold mt-2.5 space-y-2">
+                  <p className="text-[11px] text-zinc-400">
+                    Paste your target Job Description before clicking <span className="text-zinc-200">Draft Diff &amp; Compile PDF</span> so lower-star repos matching that role aren&apos;t dropped during initial mining.
+                  </p>
+                  <textarea
+                    rows={3}
+                    value={initialJd}
+                    onChange={(e) => {
+                      setInitialJd(e.target.value);
+                      saveInitialJobDescription(e.target.value);
+                    }}
+                    placeholder="e.g. Seeking Backend Engineer with Go, Kubernetes, Kafka, PostgreSQL, and Terraform..."
+                    className="skeuo-input w-full rounded-lg px-3 py-2 text-xs text-zinc-100 leading-relaxed"
+                  />
+                  {initialJd.trim() && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInitialJd("");
+                          saveInitialJobDescription("");
+                        }}
+                        className="font-mono text-[10px] text-zinc-400 hover:text-red-300"
+                      >
+                        Clear Target JD
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Pipeline Telemetry Strip */}
@@ -323,12 +430,22 @@ export default function HomePage() {
                 Resume compiled for @{resume.basics.github}!
               </div>
               <div className="text-xs text-zinc-400">
-                Edit bullets, lock lines, import LinkedIn PDF/ZIP, or enable weekly Auto-PRs.
+                Name &amp; contact (<span className="text-zinc-200">{resume.basics.name || "edit"}</span> ·{" "}
+                <span className="font-mono text-zinc-300">{resume.basics.email}</span>) live under{" "}
+                <strong className="text-amber-300">Studio → Basics</strong>; snapshot saved to History.
               </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <TactileButton variant="amber" size="sm" onClick={openInStudio}>
+            <TactileButton size="sm" onClick={() => openInStudio("basics")}>
+              <UserCog className="h-3.5 w-3.5 text-amber-400" />
+              <span>Edit Name &amp; Basics</span>
+            </TactileButton>
+            <TactileButton size="sm" onClick={() => openInStudio("history")}>
+              <History className="h-3.5 w-3.5 text-emerald-400" />
+              <span>History</span>
+            </TactileButton>
+            <TactileButton variant="amber" size="sm" onClick={() => openInStudio()}>
               <span>Open in Studio</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </TactileButton>
@@ -367,7 +484,7 @@ export default function HomePage() {
                       : "5 Before / After Examples"}
                 </h2>
               </div>
-              <TactileButton size="sm" onClick={openInStudio}>
+              <TactileButton size="sm" onClick={() => openInStudio()}>
                 <span>Edit in Studio</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </TactileButton>
@@ -426,6 +543,19 @@ export default function HomePage() {
             {/* TAB 1: REVIEWABLE DIFF AFTER LIVE RUN */}
             {leftTab === "diff" && digest && (
               <div key="tab-diff" className="tab-panel-enter space-y-3">
+                <div className="skeuo-well rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
+                  <span className="truncate">
+                    Active Identity: <strong className="text-zinc-100">{resume.basics.name}</strong> ({resume.basics.email})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openInStudio("basics")}
+                    className="font-mono text-[10px] text-amber-300 hover:underline shrink-0"
+                  >
+                    Change in Studio → Basics
+                  </button>
+                </div>
+
                 <div className="skeuo-well rounded-xl border-amber-500/30 px-3 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
                   <span className="font-mono font-bold uppercase text-amber-300 mr-1.5">
                     Verify Before Publishing:
@@ -722,14 +852,18 @@ export default function HomePage() {
               </div>
               <button
                 type="button"
-                onClick={openInStudio}
+                onClick={() => openInStudio()}
                 className="font-mono text-[11px] text-emerald-300 hover:underline"
               >
                 Open in Studio →
               </button>
             </div>
           )}
-          <TypstPreviewDeck resume={resume} onChangeResume={setResume} />
+          <TypstPreviewDeck
+            resume={resume}
+            onChangeResume={setResume}
+            jobDescription={initialJd}
+          />
         </div>
       </section>
     </div>

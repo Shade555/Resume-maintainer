@@ -31,6 +31,7 @@ import {
 import { DEFAULT_RESUME } from "../lib/schema/default-resume";
 import { SYNTHETIC_PERSONAS } from "../lib/schema/examples";
 import { ResumeSchema } from "../lib/schema/resume";
+import { computeResumeDiff, computeResumeHash } from "../lib/schema/version-history";
 
 describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
   it("validates DEFAULT_RESUME and preserves locked flags", () => {
@@ -348,5 +349,50 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
       expect(tex).toContain(parsed.basics.name);
       expect(persona.diffLines.length).toBeGreaterThanOrEqual(2);
     }
+
+    // Initial JD-aware synthesis promotes matching lower-star repo over unrelated popular repo
+    const multiRepoDigest = {
+      ...digest,
+      repos: [
+        {
+          ...digest.repos[0]!,
+          name: "css-button-kit",
+          fullName: "octocat/css-button-kit",
+          description: "Minimal CSS hover animations",
+          stars: 950,
+          language: "CSS",
+          topics: ["css", "ui"],
+          dependencies: ["postcss"],
+        },
+        {
+          ...digest.repos[0]!,
+          name: "kube-scheduler-sim",
+          fullName: "octocat/kube-scheduler-sim",
+          description: "Distributed Kubernetes and Go pod scheduler simulator",
+          stars: 4,
+          language: "Go",
+          topics: ["kubernetes", "golang", "docker"],
+          dependencies: ["client-go", "prometheus"],
+        },
+      ],
+    };
+    const jdSynth = deterministicSynthesizeFromGitHub(
+      multiRepoDigest,
+      undefined,
+      "Seeking Backend Engineer with Go, Kubernetes, and Docker orchestration experience."
+    );
+    expect(jdSynth.projects[0]?.name).toBe("kube-scheduler-sim");
+
+    // Version history hash & diff tracking
+    const h1 = computeResumeHash(DEFAULT_RESUME);
+    expect(h1).toHaveLength(7);
+    const modifiedResume = {
+      ...DEFAULT_RESUME,
+      basics: { ...DEFAULT_RESUME.basics, name: "Updated Candidate" },
+      meta: { ...DEFAULT_RESUME.meta, theme: "jake-ats" as const },
+    };
+    const diffs = computeResumeDiff(DEFAULT_RESUME, modifiedResume);
+    expect(diffs.some((d) => d.section === "basics" && d.text.includes("Updated Candidate"))).toBe(true);
+    expect(diffs.some((d) => d.section === "template" && d.text.includes("jake-ats"))).toBe(true);
   });
 });

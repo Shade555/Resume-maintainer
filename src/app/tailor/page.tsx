@@ -6,7 +6,13 @@ import { TactileButton } from "@/components/TactileButton";
 import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import type { Resume, TailorAnalysis } from "@/lib/schema/resume";
-import { buildAIHeaders, loadDraftResume } from "@/lib/ui/client-store";
+import {
+  buildAIHeaders,
+  commitResumeSnapshot,
+  loadDraftResume,
+  loadInitialJobDescription,
+  saveInitialJobDescription,
+} from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 export default function TailorPage() {
@@ -25,6 +31,10 @@ export default function TailorPage() {
     const draft = loadDraftResume();
     setMasterResume(draft);
     setVariantResume(draft);
+    const initial = loadInitialJobDescription();
+    if (initial) {
+      setJobDescription(initial);
+    }
   }, []);
 
   const handleAnalyze = async () => {
@@ -94,6 +104,10 @@ export default function TailorPage() {
       }
 
       setVariantResume(nextVariant);
+      commitResumeSnapshot(nextVariant, {
+        trigger: "tailor-jd",
+        message: `Tailored for JD (${json.analysis.matchScore}% keyword match)`,
+      });
       playTactileClick("success");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to tailor");
@@ -118,8 +132,12 @@ export default function TailorPage() {
     });
     const json = (await res.json()) as { ok?: boolean; error?: string };
     if (json.ok) {
+      commitResumeSnapshot(variantResume, {
+        trigger: "tailor-jd",
+        message: `Saved tailored branch "${slug}"`,
+      });
       playTactileClick("success");
-      setSavedMsg(`Saved branch "${slug}" without mutating your master resume.`);
+      setSavedMsg(`Saved branch "${slug}" without mutating your master resume (added to Studio History).`);
     } else {
       setError(json.error || "Failed to save variant");
     }
@@ -176,7 +194,10 @@ export default function TailorPage() {
             <textarea
               rows={9}
               value={jobDescription}
-              onChange={(e) => setJobDescription(e.target.value)}
+              onChange={(e) => {
+                setJobDescription(e.target.value);
+                saveInitialJobDescription(e.target.value);
+              }}
               placeholder="Paste the full job description here..."
               className="skeuo-input w-full rounded-xl p-3 text-xs text-zinc-200 leading-relaxed"
             />

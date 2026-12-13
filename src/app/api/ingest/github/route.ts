@@ -6,6 +6,7 @@ import { mineGitHubProfile } from "@/lib/ingest/github";
 const RequestSchema = z.object({
   username: z.string().min(1).max(120),
   maxRepos: z.number().int().min(1).max(12).optional(),
+  jobDescription: z.string().max(8000).optional(),
 });
 
 export async function POST(req: Request) {
@@ -14,7 +15,8 @@ export async function POST(req: Request) {
     const session = await getCurrentSession();
     const digest = await mineGitHubProfile(body.username, {
       token: session?.githubToken,
-      maxRepos: body.maxRepos ?? 6,
+      maxRepos: body.maxRepos ?? (body.jobDescription?.trim() ? 8 : 6),
+      jobDescription: body.jobDescription?.trim() || undefined,
     });
     return NextResponse.json({ digest });
   } catch (err) {

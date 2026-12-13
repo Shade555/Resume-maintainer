@@ -93,7 +93,8 @@ export function LinkedInDropzone({ onSeedImported }: LinkedInDropzoneProps) {
             <span>Import Existing Resume PDF, LinkedIn Save-to-PDF, or Export ZIP</span>
           </div>
           <p className="text-[11px] text-zinc-400">
-            Zero scraping: drop any existing Resume PDF or LinkedIn export to populate Education, Experience, Leadership &amp; Certifications automatically.
+            Zero scraping: drop a Resume PDF or LinkedIn export to update Name, Contact, Education, Work &amp; Certifications automatically (locked bullets stay protected; edit details anytime in{" "}
+            <span className="text-zinc-200 font-medium">Studio → Basics</span>).
           </p>
         </div>
 

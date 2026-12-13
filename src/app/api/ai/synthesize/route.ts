@@ -15,6 +15,7 @@ const BodySchema = z.object({
   username: z.string().optional(),
   digest: GitHubDigestSchema.optional(),
   linkedinSeed: ResumeSchema.partial().optional(),
+  jobDescription: z.string().max(8000).optional(),
 });
 
 export async function POST(req: Request) {
@@ -44,7 +45,8 @@ export async function POST(req: Request) {
       }
       digest = await mineGitHubProfile(body.username, {
         token: session?.githubToken,
-        maxRepos: 6,
+        maxRepos: body.jobDescription?.trim() ? 8 : 6,
+        jobDescription: body.jobDescription?.trim() || undefined,
       });
     }
 
@@ -54,6 +56,7 @@ export async function POST(req: Request) {
       providerLabel: resolved.label,
       githubDigest: digest,
       linkedinSeed: body.linkedinSeed,
+      jobDescription: body.jobDescription?.trim() || undefined,
     });
 
     return NextResponse.json({ resume, digest, meta });

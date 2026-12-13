@@ -2,10 +2,19 @@
 
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import type { AIProviderClientConfig, Resume } from "@/lib/schema/resume";
+import {
+  computeResumeHash,
+  type ResumeSnapshot,
+  type SnapshotTrigger,
+  summarizeResumeStats,
+} from "@/lib/schema/version-history";
 
 const DRAFT_KEY = "commitcv_resume_draft";
+const HISTORY_KEY = "commitcv_resume_history";
+const TARGET_JD_KEY = "commitcv_target_jd";
 const AI_CONFIG_KEY = "commitcv_ai_config";
 const EPHEMERAL_KEY_STORAGE = "commitcv_ai_ephemeral_key";
+const MAX_HISTORY_SNAPSHOTS = 30;
 
 export interface ClientAISettings extends AIProviderClientConfig {
   apiKey?: string;
@@ -28,6 +37,82 @@ export function saveDraftResume(resume: Resume): void {
     window.localStorage.setItem(DRAFT_KEY, JSON.stringify(resume));
   } catch {
     // ignore quota issues
+  }
+}
+
+export function loadResumeHistory(): ResumeSnapshot[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ResumeSnapshot[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function commitResumeSnapshot(
+  resume: Resume,
+  { trigger, message }: { trigger: SnapshotTrigger; message: string }
+): ResumeSnapshot[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const existing = loadResumeHistory();
+    const hash = computeResumeHash(resume);
+    // Avoid duplicate consecutive identical commits unless user explicitly wrote a manual commit message
+    if (trigger !== "manual" && existing[0]?.hash === hash) {
+      return existing;
+    }
+    const snapshot: ResumeSnapshot = {
+      id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      hash,
+      createdAt: new Date().toISOString(),
+      trigger,
+      message: message.trim() || "Resume checkpoint",
+      summaryStats: summarizeResumeStats(resume),
+      resume: structuredClone(resume),
+    };
+    const next = [snapshot, ...existing].slice(0, MAX_HISTORY_SNAPSHOTS);
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event("commitcv:history-updated"));
+    return next;
+  } catch {
+    return loadResumeHistory();
+  }
+}
+
+export function deleteResumeSnapshot(snapshotId: string): ResumeSnapshot[] {
+  if (typeof window === "undefined") return [];
+  const next = loadResumeHistory().filter((s) => s.id !== snapshotId);
+  try {
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event("commitcv:history-updated"));
+  } catch {
+    // ignore quota errors
+  }
+  return next;
+}
+
+export function loadInitialJobDescription(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(TARGET_JD_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveInitialJobDescription(jd: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (jd.trim()) {
+      window.localStorage.setItem(TARGET_JD_KEY, jd);
+    } else {
+      window.localStorage.removeItem(TARGET_JD_KEY);
+    }
+  } catch {
+    // ignore quota errors
   }
 }
 

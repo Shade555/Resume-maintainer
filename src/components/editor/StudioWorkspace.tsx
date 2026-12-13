@@ -7,11 +7,15 @@ import {
   Copy,
   Eye,
   EyeOff,
+  GitBranch,
+  GitCommit,
   GitCompare,
+  History,
   Loader2,
   Lock,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Unlock,
@@ -23,7 +27,19 @@ import { TypstPreviewDeck } from "@/components/preview/TypstPreviewDeck";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
 import type { Highlight, Resume, ResumePatch, ResumePatchItem } from "@/lib/schema/resume";
-import { buildAIHeaders, loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
+import {
+  computeResumeDiff,
+  computeResumeHash,
+  type ResumeSnapshot,
+} from "@/lib/schema/version-history";
+import {
+  buildAIHeaders,
+  commitResumeSnapshot,
+  deleteResumeSnapshot,
+  loadDraftResume,
+  loadResumeHistory,
+  saveDraftResume,
+} from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 type EditorTab =
@@ -34,7 +50,8 @@ type EditorTab =
   | "leadership"
   | "skills"
   | "certs"
-  | "json";
+  | "json"
+  | "history";
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -159,10 +176,35 @@ export function StudioWorkspace() {
   } | null>(null);
   const [copiedBadge, setCopiedBadge] = useState(false);
 
+  const [history, setHistory] = useState<ResumeSnapshot[]>([]);
+  const [commitMessage, setCommitMessage] = useState("");
+  const [commitFeedback, setCommitFeedback] = useState<string | null>(null);
+  const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null);
+
   useEffect(() => {
     const draft = loadDraftResume();
     setResume(draft);
     setJsonText(JSON.stringify(draft, null, 2));
+    setHistory(loadResumeHistory());
+
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (
+      tabParam === "basics" ||
+      tabParam === "work" ||
+      tabParam === "projects" ||
+      tabParam === "education" ||
+      tabParam === "leadership" ||
+      tabParam === "skills" ||
+      tabParam === "certs" ||
+      tabParam === "json" ||
+      tabParam === "history"
+    ) {
+      setActiveTab(tabParam);
+    }
+
+    const syncHistory = () => setHistory(loadResumeHistory());
+    window.addEventListener("commitcv:history-updated", syncHistory);
+    return () => window.removeEventListener("commitcv:history-updated", syncHistory);
   }, []);
 
   const updateResume = (next: Resume) => {
@@ -170,6 +212,36 @@ export function StudioWorkspace() {
     saveDraftResume(next);
     setJsonText(JSON.stringify(next, null, 2));
     setJsonError(null);
+  };
+
+  const handleManualCommit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const label =
+      commitMessage.trim() ||
+      `Snapshot (${resume.basics.name || resume.basics.github || "draft"})`;
+    const nextHist = commitResumeSnapshot(resume, {
+      trigger: "manual",
+      message: label,
+    });
+    setHistory(nextHist);
+    setCommitMessage("");
+    setCommitFeedback(`Committed #${nextHist[0]?.hash ?? computeResumeHash(resume)}`);
+    playTactileClick("success");
+    setTimeout(() => setCommitFeedback(null), 2400);
+  };
+
+  const handleRestoreSnapshot = (snapshot: ResumeSnapshot) => {
+    // Save current state before checking out an older version so nothing is ever lost
+    commitResumeSnapshot(resume, {
+      trigger: "restore",
+      message: `Checkpoint before checkout #${snapshot.hash}`,
+    });
+    const restored = structuredClone(snapshot.resume);
+    updateResume(restored);
+    setHistory(loadResumeHistory());
+    setCommitFeedback(`Checked out #${snapshot.hash} ("${snapshot.message}")`);
+    playTactileClick("success");
+    setTimeout(() => setCommitFeedback(null), 2600);
   };
 
   const handleSyncGitHubDiff = async () => {
@@ -239,6 +311,12 @@ export function StudioWorkspace() {
     }
 
     updateResume(next);
+    setHistory(
+      commitResumeSnapshot(next, {
+        trigger: "github-sync",
+        message: `Merged GitHub patch: ${item.title}`,
+      })
+    );
     if (patch) {
       setPatch({
         ...patch,
@@ -330,6 +408,27 @@ export function StudioWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {commitFeedback && (
+            <span className="font-mono text-[11px] text-emerald-300">{commitFeedback}</span>
+          )}
+          <TactileButton
+            size="sm"
+            onClick={() => handleManualCommit()}
+            title="Save an immutable snapshot to Resume Version History"
+          >
+            <GitCommit className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Commit Snapshot</span>
+          </TactileButton>
+          <TactileButton
+            size="sm"
+            onClick={() => {
+              playTactileClick("toggle");
+              setActiveTab("history");
+            }}
+          >
+            <History className="h-3.5 w-3.5 text-amber-400" />
+            <span>History ({history.length})</span>
+          </TactileButton>
           <TactileButton
             variant="amber"
             size="sm"
@@ -514,12 +613,18 @@ export function StudioWorkspace() {
             onSeedImported={(seed) => {
               const merged = mergeLinkedInSeedIntoResume(resume, seed);
               updateResume(merged);
+              setHistory(
+                commitResumeSnapshot(merged, {
+                  trigger: "linkedin-import",
+                  message: `Imported profile: ${merged.basics.name || "LinkedIn / Resume seed"}`,
+                })
+              );
             }}
           />
 
           <div className="skeuo-panel rounded-2xl overflow-hidden">
             {/* Section Selector Keys */}
-            <div className="skeuo-well m-3 rounded-xl p-1 grid grid-cols-4 sm:grid-cols-8 gap-1">
+            <div className="skeuo-well m-3 rounded-xl p-1 flex flex-wrap gap-1">
               {(
                 [
                   ["basics", "Basics"],
@@ -530,6 +635,7 @@ export function StudioWorkspace() {
                   ["skills", "Skills"],
                   ["certs", "Certs"],
                   ["json", "JSON"],
+                  ["history", `History (${history.length})`],
                 ] as Array<[EditorTab, string]>
               ).map(([id, label]) => (
                 <button
@@ -539,7 +645,7 @@ export function StudioWorkspace() {
                     playTactileClick("toggle");
                     setActiveTab(id);
                   }}
-                  className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition-all duration-200 ${
+                  className={`flex-1 min-w-[60px] rounded-lg px-2 py-1.5 font-mono text-[11px] font-semibold transition-all duration-200 ${
                     activeTab === id
                       ? "bg-gradient-to-b from-[#343946] to-[#232731] text-amber-300 border border-zinc-600/70 shadow scale-[1.03]"
                       : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/35"
@@ -553,7 +659,49 @@ export function StudioWorkspace() {
             <div key={activeTab} className="tab-panel-enter p-4 pt-1 space-y-4 max-h-[700px] overflow-y-auto">
               {/* BASICS */}
               {activeTab === "basics" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-3">
+                  <div className="skeuo-well rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
+                    <span>
+                      Your <strong className="text-amber-300">Name, Email &amp; Contact</strong> live here and auto-save locally. If you tested someone else&apos;s export, reset before editing yours.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        commitResumeSnapshot(resume, {
+                          trigger: "restore",
+                          message: `Checkpoint before resetting ${resume.basics.name || "draft"}`,
+                        });
+                        const blank: Resume = {
+                          ...DEFAULT_RESUME,
+                          basics: {
+                            name: "",
+                            label: "",
+                            email: "",
+                            phone: "",
+                            location: "",
+                            url: "",
+                            github: "",
+                            linkedin: "",
+                            summary: "",
+                          },
+                          work: [],
+                          projects: [],
+                          education: [],
+                          leadership: [],
+                          skills: [],
+                          achievements: [],
+                        };
+                        updateResume(blank);
+                        setHistory(loadResumeHistory());
+                        playTactileClick("toggle");
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:border-amber-500/50 hover:text-amber-200"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Clear Draft</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {(
                     [
                       ["name", "Full Name"],
@@ -598,6 +746,7 @@ export function StudioWorkspace() {
                       }
                       className="skeuo-input w-full rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
                     />
+                  </div>
                   </div>
                 </div>
               )}
@@ -1305,6 +1454,132 @@ export function StudioWorkspace() {
                     className="skeuo-input w-full rounded-xl p-3 font-mono text-[11px] text-emerald-300 leading-relaxed"
                   />
                   {jsonError && <p className="font-mono text-[11px] text-red-400">{jsonError}</p>}
+                </div>
+              )}
+
+              {/* GIT-STYLE RESUME VERSION HISTORY */}
+              {activeTab === "history" && (
+                <div className="space-y-4">
+                  <form onSubmit={handleManualCommit} className="skeuo-well rounded-xl p-3 space-y-2">
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                      <GitBranch className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Resume Version Control (HEAD: #{computeResumeHash(resume)})</span>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={commitMessage}
+                        onChange={(e) => setCommitMessage(e.target.value)}
+                        placeholder="Commit note (e.g. Tailored for Stripe Backend role)"
+                        className="skeuo-input flex-1 rounded-lg px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                      />
+                      <TactileButton type="submit" size="sm" variant="emerald">
+                        <GitCommit className="h-3.5 w-3.5" />
+                        <span>Commit</span>
+                      </TactileButton>
+                    </div>
+                  </form>
+
+                  {history.length === 0 ? (
+                    <div className="skeuo-well rounded-xl p-4 text-center text-xs text-zinc-400">
+                      No commits recorded yet. Snapshots save automatically whenever you sync GitHub, import LinkedIn, tailor a JD, or click Commit above.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {history.map((snap) => {
+                        const isHead = snap.hash === computeResumeHash(resume);
+                        const diffEntries = computeResumeDiff(snap.resume, resume);
+                        const isDiffOpen = expandedDiffId === snap.id;
+                        return (
+                          <div key={snap.id} className="skeuo-well rounded-xl p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="rounded bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                                  #{snap.hash}
+                                </span>
+                                <span className="rounded bg-zinc-800 border border-zinc-700 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-300">
+                                  {snap.trigger}
+                                </span>
+                                {isHead && (
+                                  <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.5 font-mono text-[9px] uppercase text-emerald-300">
+                                    CURRENT
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono text-[10px] text-zinc-500">
+                                {new Date(snap.createdAt).toLocaleString()}
+                              </span>
+                            </div>
+
+                            <div className="text-xs font-semibold text-zinc-100">{snap.message}</div>
+                            <div className="font-mono text-[10px] text-zinc-400">
+                              {snap.resume.basics.name || "(unnamed)"} · {snap.summaryStats}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {!isHead && (
+                                <TactileButton
+                                  size="sm"
+                                  variant="amber"
+                                  onClick={() => handleRestoreSnapshot(snap)}
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>Checkout</span>
+                                </TactileButton>
+                              )}
+                              <TactileButton
+                                size="sm"
+                                onClick={() =>
+                                  setExpandedDiffId(isDiffOpen ? null : snap.id)
+                                }
+                              >
+                                <GitCompare className="h-3 w-3" />
+                                <span>
+                                  {isDiffOpen
+                                    ? "Hide Diff"
+                                    : `Diff vs Current (${diffEntries.length})`}
+                                </span>
+                              </TactileButton>
+                              <button
+                                type="button"
+                                onClick={() => setHistory(deleteResumeSnapshot(snap.id))}
+                                title="Delete snapshot"
+                                className="ml-auto p-1 text-zinc-500 hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            {isDiffOpen && (
+                              <div className="drawer-unfold rounded-lg bg-black/55 border border-zinc-800 p-2.5 font-mono text-[10px] space-y-1">
+                                {diffEntries.length === 0 ? (
+                                  <div className="text-zinc-400">
+                                    Working tree matches this snapshot identically.
+                                  </div>
+                                ) : (
+                                  diffEntries.map((d, idx) => (
+                                    <div
+                                      key={idx}
+                                      className={
+                                        d.kind === "added"
+                                          ? "text-emerald-300"
+                                          : d.kind === "removed"
+                                            ? "text-red-300"
+                                            : "text-amber-300"
+                                      }
+                                    >
+                                      {d.kind === "added" ? "+" : d.kind === "removed" ? "-" : "~"} [
+                                      {d.section}] {d.text}
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

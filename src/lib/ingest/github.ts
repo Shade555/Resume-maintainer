@@ -199,13 +199,44 @@ async function fetchPinnedRepoNames(username: string, token?: string): Promise<s
   }
 }
 
+const JD_STOP_WORDS = new Set([
+  "and", "the", "for", "with", "that", "this", "from", "have", "will", "your",
+  "you", "our", "are", "was", "were", "into", "over", "such", "more", "than",
+  "able", "work", "team", "role", "experience", "years", "using", "build",
+  "building", "seeking", "looking", "strong", "engineer", "engineering", "senior",
+  "software", "developer", "systems", "tools", "skills", "required", "preferred",
+]);
+
+export function extractJdKeywords(jobDescription?: string): string[] {
+  if (!jobDescription || jobDescription.trim().length < 4) return [];
+  const raw = jobDescription.match(/\b[A-Za-z][A-Za-z0-9.+#/_-]{1,28}\b/g) ?? [];
+  return Array.from(
+    new Set(
+      raw
+        .map((w) => w.toLowerCase())
+        .filter((w) => w.length >= 2 && !JD_STOP_WORDS.has(w))
+    )
+  ).slice(0, 40);
+}
+
+export function scoreTextAgainstJd(text: string, jdKeywords: string[]): number {
+  if (jdKeywords.length === 0) return 0;
+  const hay = text.toLowerCase();
+  let hits = 0;
+  for (const kw of jdKeywords) {
+    if (hay.includes(kw)) hits += 1;
+  }
+  return hits;
+}
+
 /**
- * Mines a GitHub user's profile, highest-signal non-fork/pinned repositories,
+ * Mines a GitHub user's profile, highest-signal non-fork/pinned repositories
+ * (optionally boosted by target Job Description keyword relevance),
  * README excerpts, dependency manifests, latest releases, and recent PRs/commits.
  */
 export async function mineGitHubProfile(
   rawUsername: string,
-  options?: { token?: string; maxRepos?: number }
+  options?: { token?: string; maxRepos?: number; jobDescription?: string }
 ): Promise<GitHubDigest> {
   const username = rawUsername
     .trim()
@@ -219,7 +250,9 @@ export async function mineGitHubProfile(
   }
 
   const headers = buildHeaders(options?.token);
-  const maxRepos = options?.maxRepos ?? 6;
+  const jdKeywords = extractJdKeywords(options?.jobDescription);
+  const maxRepos = options?.maxRepos ?? (jdKeywords.length > 0 ? 8 : 6);
+  const perPage = jdKeywords.length > 0 ? 70 : 40;
 
   const userRes = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, {
     headers,
@@ -242,7 +275,7 @@ export async function mineGitHubProfile(
 
   const [reposRaw, pinnedNames, orgsRaw] = await Promise.all([
     fetchJson<GitHubApiRepo[]>(
-      `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=40&sort=pushed&type=owner`,
+      `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=${perPage}&sort=pushed&type=owner`,
       headers
     ),
     fetchPinnedRepoNames(username, options?.token),
@@ -254,12 +287,26 @@ export async function mineGitHubProfile(
 
   const nonForks = (reposRaw ?? []).filter((r) => !r.fork && !r.archived);
 
-  // Rank repositories by pinned status, stars, forks, and recent push activity
+  // Rank repositories by JD relevance (when supplied), pinned status, stars, forks, and recent push activity
   const ranked = [...nonForks].sort((a, b) => {
+    const aJdHits =
+      jdKeywords.length > 0
+        ? scoreTextAgainstJd(
+            `${a.name} ${a.description || ""} ${a.language || ""} ${(a.topics ?? []).join(" ")}`,
+            jdKeywords
+          ) * 60000
+        : 0;
+    const bJdHits =
+      jdKeywords.length > 0
+        ? scoreTextAgainstJd(
+            `${b.name} ${b.description || ""} ${b.language || ""} ${(b.topics ?? []).join(" ")}`,
+            jdKeywords
+          ) * 60000
+        : 0;
     const aPinned = pinnedNames.includes(a.full_name) ? 100000 : 0;
     const bPinned = pinnedNames.includes(b.full_name) ? 100000 : 0;
-    const aScore = aPinned + a.stargazers_count * 10 + a.forks_count * 4;
-    const bScore = bPinned + b.stargazers_count * 10 + b.forks_count * 4;
+    const aScore = aJdHits + aPinned + a.stargazers_count * 10 + a.forks_count * 4;
+    const bScore = bJdHits + bPinned + b.stargazers_count * 10 + b.forks_count * 4;
     if (bScore !== aScore) return bScore - aScore;
     return new Date(b.pushed_at).getTime() - new Date(a.pushed_at).getTime();
   });
