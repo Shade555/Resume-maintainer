@@ -245,28 +245,31 @@ body {
   animation: xray-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Screwhead corner rivets for hardware authenticity */
-.rivet-screw {
-  width: 10px;
-  height: 10px;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 30% 30%, #525866, #1f232b 75%);
-  border: 1px solid #101216;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 1px 1px rgba(255, 255, 255, 0.08);
-  position: relative;
-}
+/* Screwhead corner rivets for hardware authenticity (kept inside @layer so Tailwind `absolute` positioning wins) */
+@layer components {
+  .rivet-screw {
+    display: block;
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 30% 30%, #525866, #1f232b 75%);
+    border: 1px solid #101216;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.25),
+      0 1px 1px rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+  }
 
-.rivet-screw::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 2px;
-  right: 2px;
-  height: 1.2px;
-  background: #0b0d10;
-  transform: translateY(-50%) rotate(-30deg);
+  .rivet-screw::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 2px;
+    right: 2px;
+    height: 1.2px;
+    background: #0b0d10;
+    transform: translateY(-50%) rotate(-30deg);
+  }
 }
 
 /* Skeuomorphic Machined Fader Scrollbars (Global across viewport, Studio, X-Ray, and textareas) */

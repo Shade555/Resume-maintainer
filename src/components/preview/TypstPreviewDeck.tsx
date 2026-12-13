@@ -4,11 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   Eye,
   FileCode2,
   FileText,
+  Layers,
   Loader2,
   Minimize2,
   ScanLine,
@@ -46,8 +48,8 @@ const THEMES: Array<{ id: ResumeTheme; label: string }> = [
   { id: "ats-2026", label: "ATS 2026 ★" },
   { id: "classic-academic", label: "Academic" },
   { id: "jake-ats", label: "Jake ATS" },
-  { id: "minimal-mono", label: "Minimal Mono" },
-  { id: "compact-tech", label: "Compact Tech" },
+  { id: "minimal-mono", label: "Minimal" },
+  { id: "compact-tech", label: "Compact" },
 ];
 
 export function TypstPreviewDeck({
@@ -73,6 +75,7 @@ export function TypstPreviewDeck({
   } | null>(null);
   const [cloningTemplate, setCloningTemplate] = useState(false);
   const [templateDragging, setTemplateDragging] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [compileMs, setCompileMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
@@ -83,7 +86,39 @@ export function TypstPreviewDeck({
   const canvas1Ref = useRef<HTMLCanvasElement | null>(null);
   const canvas2Ref = useRef<HTMLCanvasElement | null>(null);
   const templatePdfInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const compileSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportMenuOpen(false);
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  const handleRovingKeyDown = (
+    e: React.KeyboardEvent<HTMLDivElement>,
+    onStep: (dir: -1 | 1) => void
+  ) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault();
+      onStep(1);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault();
+      onStep(-1);
+    }
+  };
 
   const runCompile = useCallback(async () => {
     const seq = ++compileSeqRef.current;
@@ -350,13 +385,13 @@ export function TypstPreviewDeck({
   const atsTotalCount = xray?.checks.length ?? 6;
 
   return (
-    <div className="skeuo-panel rounded-2xl overflow-hidden flex flex-col">
+    <div className="skeuo-panel rounded-2xl flex flex-col">
       {/* Hardware Instrument Deck Header */}
-      <div className="border-b border-zinc-800/90 bg-[#1c2028] px-4 py-3 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="rounded-t-2xl border-b border-zinc-800/90 bg-[#1c2028] px-4 py-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Status Telemetry LEDs */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="skeuo-well flex items-center gap-2 rounded-lg px-2.5 py-1 font-mono text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="skeuo-well flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]">
               <span
                 className={`led-jewel !h-2 !w-2 ${
                   compiling ? "led-amber animate-pulse" : error ? "led-red" : "led-emerald"
@@ -367,17 +402,17 @@ export function TypstPreviewDeck({
               </span>
             </div>
 
-            <div className="skeuo-well flex items-center gap-2 rounded-lg px-2.5 py-1 font-mono text-[11px]">
+            <div className="skeuo-well flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]">
               <span
                 className={`led-jewel !h-2 !w-2 ${pageCount === 1 ? "led-emerald" : "led-amber"}`}
               />
               <span className={pageCount === 1 ? "text-emerald-300" : "text-amber-300"}>
-                {pageCount === 1 ? "1/1 PAGE FIT" : `${pageCount} PAGES`}
+                {pageCount === 1 ? "1/1 PAGE" : `${pageCount} PAGES`}
               </span>
             </div>
 
             {xray && (
-              <div className="skeuo-well hidden sm:flex items-center gap-2 rounded-lg px-2.5 py-1 font-mono text-[11px]">
+              <div className="skeuo-well hidden sm:flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px]">
                 <span
                   className={`led-jewel !h-2 !w-2 ${
                     atsPassedCount === atsTotalCount ? "led-emerald" : "led-amber"
@@ -390,192 +425,55 @@ export function TypstPreviewDeck({
             )}
           </div>
 
-          {/* Visual PDF / ATS X-Ray Rocker Switch */}
-          <div className="skeuo-well flex items-center rounded-xl p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                playTactileClick("toggle");
-                setViewMode("pdf");
-              }}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
-                viewMode === "pdf"
-                  ? "bg-gradient-to-b from-[#343946] to-[#232731] text-zinc-100 border border-zinc-600/60 shadow"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
+          {/* Right Controls: View Mode Switcher + Export Menu + Primary PDF */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Preview view mode"
+              onKeyDown={(e) =>
+                handleRovingKeyDown(e, () => {
+                  playTactileClick("toggle");
+                  setViewMode((prev) => (prev === "pdf" ? "xray" : "pdf"));
+                })
+              }
+              className="skeuo-well flex items-center rounded-xl p-0.5 gap-0.5"
             >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Visual PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playTactileClick("toggle");
-                setViewMode("xray");
-              }}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
-                viewMode === "xray"
-                  ? "bg-gradient-to-b from-amber-500/25 to-amber-600/15 text-amber-300 border border-amber-500/50 shadow"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <ScanLine className="h-3.5 w-3.5" />
-              <span>ATS X-Ray</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Second Toolbar Row: Template Selector + Export Keys */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {!compactHeader && onChangeResume ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={templatePdfInputRef}
-                type="file"
-                accept=".pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleClonePdfTemplate(file);
-                  e.target.value = "";
-                }}
-              />
-
-              <div className="skeuo-well flex flex-wrap items-center rounded-lg p-0.5 gap-0.5">
-                {[
-                  ...THEMES,
-                  ...(resume.meta.customTemplateTypst
-                    ? [
-                        {
-                          id: "custom" as ResumeTheme,
-                          label: resume.meta.customTemplateName
-                            ? `PDF: ${resume.meta.customTemplateName.replace(/\.pdf$/i, "").slice(0, 12)}`
-                            : "Custom PDF",
-                        },
-                      ]
-                    : []),
-                ].map((t) => {
-                  const active = resume.meta.theme === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        playTactileClick("toggle");
-                        onChangeResume({
-                          ...resume,
-                          meta: { ...resume.meta, theme: t.id, layoutOverrides: undefined },
-                        });
-                      }}
-                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-all duration-150 ${
-                        active
-                          ? "bg-gradient-to-b from-zinc-600/80 to-zinc-800/90 text-amber-300 shadow-sm border border-zinc-500/40 scale-[1.02]"
-                          : "text-zinc-400 hover:text-zinc-200"
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Career Stage Rocker (Entry/Student vs Experienced) */}
-              <div
-                className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5"
-                title="Career Stage controls section ordering in ATS 2026"
-              >
-                {(
-                  [
-                    ["entry", "Entry / Student"],
-                    ["experienced", "Experienced"],
-                  ] as const
-                ).map(([stage, label]) => {
-                  const active = (resume.meta.careerStage ?? "entry") === stage;
-                  return (
-                    <button
-                      key={stage}
-                      type="button"
-                      onClick={() => {
-                        playTactileClick("toggle");
-                        onChangeResume({
-                          ...resume,
-                          meta: { ...resume.meta, careerStage: stage },
-                        });
-                      }}
-                      className={`rounded-md px-2 py-1 font-mono text-[10px] transition-all duration-150 ${
-                        active
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm"
-                          : "text-zinc-400 hover:text-zinc-200 border border-transparent"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
               <button
                 type="button"
+                role="tab"
+                aria-selected={viewMode === "pdf"}
                 onClick={() => {
                   playTactileClick("toggle");
-                  templatePdfInputRef.current?.click();
+                  setViewMode("pdf");
                 }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setTemplateDragging(true);
-                }}
-                onDragLeave={() => setTemplateDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setTemplateDragging(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file && file.name.toLowerCase().endsWith(".pdf")) {
-                    void handleClonePdfTemplate(file);
-                  }
-                }}
-                disabled={cloningTemplate}
-                title="Drop or select any reference Resume PDF to clone its visual format into a custom Typst template"
-                className="skeuo-btn rounded-lg px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-amber-300 border-amber-500/40"
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all duration-150 ${
+                  viewMode === "pdf"
+                    ? "bg-gradient-to-b from-[#343946] to-[#232731] text-zinc-100 border border-zinc-600/60 shadow"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
               >
-                {cloningTemplate ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Wand2 className="h-3 w-3 text-amber-400" />
-                )}
-                <span>{cloningTemplate ? "Cloning..." : "Clone PDF Format"}</span>
+                <Eye className="h-3.5 w-3.5" />
+                <span>Visual PDF</span>
               </button>
-
-              {resume.meta.theme !== "ats-2026" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playTactileClick("toggle");
-                    onChangeResume({
-                      ...resume,
-                      meta: {
-                        ...resume.meta,
-                        showEmptySections: !(resume.meta.showEmptySections ?? true),
-                      },
-                    });
-                  }}
-                  title="Always show all 7 core resume sections (Summary, Education, Experience, Projects, Leadership, Skills, Certifications)"
-                  className={`rounded-lg border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all ${
-                    (resume.meta.showEmptySections ?? true)
-                      ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                      : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  {(resume.meta.showEmptySections ?? true) ? "7-Section Blueprint: ON" : "Hide Empty Sections"}
-                </button>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "xray"}
+                onClick={() => {
+                  playTactileClick("toggle");
+                  setViewMode("xray");
+                }}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all duration-150 ${
+                  viewMode === "xray"
+                    ? "bg-gradient-to-b from-amber-500/25 to-amber-600/15 text-amber-300 border border-amber-500/50 shadow"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <ScanLine className="h-3.5 w-3.5" />
+                <span>ATS X-Ray</span>
+              </button>
             </div>
-          ) : (
-            <div className="font-mono text-[11px] text-zinc-400">
-              Template: <span className="text-amber-300">{resume.meta.theme}</span>
-            </div>
-          )}
 
-          <div className="flex flex-wrap items-center gap-2">
             {pageCount > 1 && onChangeResume && (
               <TactileButton
                 size="sm"
@@ -588,42 +486,153 @@ export function TypstPreviewDeck({
                 ) : (
                   <Minimize2 className="h-3.5 w-3.5" />
                 )}
-                <span>Auto-Fit 1 Page</span>
+                <span>Fit 1p</span>
               </TactileButton>
             )}
 
-            <TactileButton size="sm" onClick={downloadLatex} title="Deterministic LaTeX Export">
-              <FileCode2 className="h-3.5 w-3.5 text-amber-400" />
-              <span>Export .tex</span>
-            </TactileButton>
-
-            <TactileButton
-              size="sm"
-              onClick={() => void downloadDocx()}
-              disabled={exportingDocx}
-              title="Download clean, natively editable Word (.docx) generated directly from resume.json"
-            >
-              {exportingDocx ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-              ) : (
+            {/* Organized Export & Options Dropdown Menu */}
+            <div ref={exportMenuRef} className="relative">
+              <TactileButton
+                size="sm"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((prev) => !prev)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setExportMenuOpen(true);
+                    requestAnimationFrame(() => {
+                      exportMenuRef.current
+                        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+                        ?.focus();
+                    });
+                  }
+                }}
+              >
                 <FileText className="h-3.5 w-3.5 text-sky-400" />
-              )}
-              <span>Word .docx</span>
-            </TactileButton>
+                <span>Export</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 ${
+                    exportMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </TactileButton>
 
-            <TactileButton
-              size="sm"
-              onClick={() => void handleEditInGoogleDocs()}
-              disabled={exportingDocx || exportingGoogleDocs}
-              title="Convert & open directly in Google Docs (via Google Drive OAuth if connected, or Drive import/clipboard)"
-            >
-              {exportingGoogleDocs ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
-              ) : (
-                <ExternalLink className="h-3.5 w-3.5 text-blue-400" />
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Export and format actions"
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    const items = Array.from(
+                      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+                    );
+                    if (items.length === 0) return;
+                    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+                    const nextIdx =
+                      e.key === "ArrowDown"
+                        ? (idx + 1 + items.length) % items.length
+                        : (idx - 1 + items.length) % items.length;
+                    items[nextIdx]?.focus();
+                  }}
+                  className="drawer-unfold absolute right-0 mt-2 w-64 rounded-xl border border-zinc-700/90 bg-[#171a21] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.85)] z-50 space-y-1"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={exportingDocx}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      void downloadDocx();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-zinc-800/80 focus:bg-zinc-800/90 focus:outline-none transition-colors"
+                  >
+                    <FileText className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">Word Document (.docx)</div>
+                      <div className="text-[10px] text-zinc-400">
+                        Natively editable tabs &amp; borders
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={exportingDocx || exportingGoogleDocs}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      void handleEditInGoogleDocs();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-zinc-800/80 focus:bg-zinc-800/90 focus:outline-none transition-colors"
+                  >
+                    <ExternalLink className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">Edit in Google Docs</div>
+                      <div className="text-[10px] text-zinc-400">
+                        Direct Drive convert or 2s upload/paste
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      downloadLatex();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-zinc-800/80 focus:bg-zinc-800/90 focus:outline-none transition-colors"
+                  >
+                    <FileCode2 className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">LaTeX Source (.tex)</div>
+                      <div className="text-[10px] text-zinc-400">
+                        Deterministic Overleaf-ready source
+                      </div>
+                    </div>
+                  </button>
+
+                  {onChangeResume && resume.meta.theme !== "ats-2026" && (
+                    <>
+                      <div className="my-1 border-t border-zinc-800" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          playTactileClick("toggle");
+                          onChangeResume({
+                            ...resume,
+                            meta: {
+                              ...resume.meta,
+                              showEmptySections: !(resume.meta.showEmptySections ?? true),
+                            },
+                          });
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-zinc-800/80 focus:bg-zinc-800/90 focus:outline-none transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Layers className="h-4 w-4 text-emerald-400 shrink-0" />
+                          <span className="text-xs font-semibold text-zinc-100">
+                            Show All 7 Sections
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            (resume.meta.showEmptySections ?? true)
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-zinc-800 text-zinc-400"
+                          }`}
+                        >
+                          {(resume.meta.showEmptySections ?? true) ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
-              <span>{exportingGoogleDocs ? "Exporting..." : "Edit in Google Docs"}</span>
-            </TactileButton>
+            </div>
 
             <TactileButton
               size="sm"
@@ -647,10 +656,181 @@ export function TypstPreviewDeck({
                 ) : (
                   <UploadCloud className="h-3.5 w-3.5" />
                 )}
-                <span>Publish Live</span>
+                <span>Publish</span>
               </TactileButton>
             )}
           </div>
+        </div>
+
+        {/* Second Toolbar Row: Dedicated Template Channel Rail & Stage Rocker */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!compactHeader && onChangeResume ? (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <input
+                ref={templatePdfInputRef}
+                type="file"
+                accept=".pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleClonePdfTemplate(file);
+                  e.target.value = "";
+                }}
+              />
+
+              {/* Single Navigable Template Channel Rail (includes inline + Clone PDF slot) */}
+              {(() => {
+                const availableThemes = [
+                  ...THEMES,
+                  ...(resume.meta.customTemplateTypst
+                    ? [
+                        {
+                          id: "custom" as ResumeTheme,
+                          label: resume.meta.customTemplateName
+                            ? `PDF: ${resume.meta.customTemplateName.replace(/\.pdf$/i, "").slice(0, 10)}`
+                            : "Custom PDF",
+                        },
+                      ]
+                    : []),
+                ];
+                const currentIdx = Math.max(
+                  0,
+                  availableThemes.findIndex((t) => t.id === resume.meta.theme)
+                );
+                return (
+                  <div
+                    role="tablist"
+                    aria-label="Resume template switcher"
+                    onKeyDown={(e) =>
+                      handleRovingKeyDown(e, (dir) => {
+                        const next =
+                          availableThemes[
+                            (currentIdx + dir + availableThemes.length) % availableThemes.length
+                          ]!;
+                        playTactileClick("toggle");
+                        onChangeResume({
+                          ...resume,
+                          meta: { ...resume.meta, theme: next.id, layoutOverrides: undefined },
+                        });
+                      })
+                    }
+                    className="skeuo-well flex flex-wrap items-center rounded-lg p-0.5 gap-0.5"
+                  >
+                    {availableThemes.map((t) => {
+                      const active = resume.meta.theme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            playTactileClick("toggle");
+                            onChangeResume({
+                              ...resume,
+                              meta: { ...resume.meta, theme: t.id, layoutOverrides: undefined },
+                            });
+                          }}
+                          className={`rounded-md px-2 py-1 font-mono text-[11px] transition-all duration-150 ${
+                            active
+                              ? "bg-gradient-to-b from-zinc-600/80 to-zinc-800/90 text-amber-300 shadow-sm border border-zinc-500/40"
+                              : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTactileClick("toggle");
+                        templatePdfInputRef.current?.click();
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setTemplateDragging(true);
+                      }}
+                      onDragLeave={() => setTemplateDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setTemplateDragging(false);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file && file.name.toLowerCase().endsWith(".pdf")) {
+                          void handleClonePdfTemplate(file);
+                        }
+                      }}
+                      disabled={cloningTemplate}
+                      title="Drop or select any Resume PDF to clone its visual format"
+                      className="flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] text-amber-300/90 hover:bg-amber-500/15 hover:text-amber-200 transition-colors border-l border-zinc-800 ml-0.5"
+                    >
+                      {cloningTemplate ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-3 w-3 text-amber-400" />
+                      )}
+                      <span>{cloningTemplate ? "Cloning" : "+ PDF Style"}</span>
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {/* Compact Arrow-Navigable Career Stage Rocker */}
+              <div
+                role="tablist"
+                aria-label="Career stage section ordering"
+                onKeyDown={(e) =>
+                  handleRovingKeyDown(e, () => {
+                    const nextStage =
+                      (resume.meta.careerStage ?? "entry") === "entry" ? "experienced" : "entry";
+                    playTactileClick("toggle");
+                    onChangeResume({
+                      ...resume,
+                      meta: { ...resume.meta, careerStage: nextStage },
+                    });
+                  })
+                }
+                className="skeuo-well flex items-center rounded-lg p-0.5 gap-0.5"
+                title="Switch section priority between Student/Entry-Level and Experienced"
+              >
+                {(
+                  [
+                    ["entry", "Entry"],
+                    ["experienced", "Exp"],
+                  ] as const
+                ).map(([stage, label]) => {
+                  const active = (resume.meta.careerStage ?? "entry") === stage;
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        playTactileClick("toggle");
+                        onChangeResume({
+                          ...resume,
+                          meta: { ...resume.meta, careerStage: stage },
+                        });
+                      }}
+                      className={`rounded-md px-2 py-1 font-mono text-[10px] transition-all duration-150 ${
+                        active
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="font-mono text-[11px] text-zinc-400">
+              Template: <span className="text-amber-300">{resume.meta.theme}</span>
+            </div>
+          )}
         </div>
 
         {fitNote && (
@@ -756,7 +936,7 @@ export function TypstPreviewDeck({
             void handleClonePdfTemplate(file);
           }
         }}
-        className={`skeuo-well relative min-h-[560px] max-h-[820px] overflow-auto p-4 sm:p-6 transition-all ${
+        className={`skeuo-well rounded-b-2xl relative min-h-[560px] max-h-[820px] overflow-auto p-4 sm:p-6 transition-all ${
           templateDragging ? "ring-2 ring-inset ring-amber-400/70 bg-amber-500/5" : ""
         }`}
       >
