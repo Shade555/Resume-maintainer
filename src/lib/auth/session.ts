@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
-import { decryptSecretAtRest, encryptSecretAtRest } from "@/lib/ai/provider";
 
 export interface UserSession {
   username: string;
@@ -11,7 +10,6 @@ export interface UserSession {
 }
 
 const COOKIE_NAME = "commitcv_session";
-export const GOOGLE_DRIVE_COOKIE_NAME = "commitcv_google_drive";
 const EPHEMERAL_FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getSessionSecret(): string {
@@ -61,29 +59,3 @@ export async function getCurrentSession(): Promise<UserSession | null> {
 }
 
 export const SESSION_COOKIE_NAME = COOKIE_NAME;
-
-export function createGoogleDriveCookieValue(accessToken: string, expiresInSec = 3500): string {
-  const payload = JSON.stringify({
-    accessToken,
-    exp: Date.now() + expiresInSec * 1000,
-  });
-  return encryptSecretAtRest(payload);
-}
-
-export async function getGoogleDriveToken(): Promise<string | null> {
-  const cookieStore = await cookies();
-  const raw = cookieStore.get(GOOGLE_DRIVE_COOKIE_NAME)?.value;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(decryptSecretAtRest(raw)) as {
-      accessToken?: string;
-      exp?: number;
-    };
-    if (!parsed.accessToken || !parsed.exp || parsed.exp < Date.now() + 15_000) {
-      return null;
-    }
-    return parsed.accessToken;
-  } catch {
-    return null;
-  }
-}

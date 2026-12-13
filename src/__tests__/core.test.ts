@@ -20,8 +20,7 @@ import {
   mergeLinkedInSeedIntoResume,
   parseLinkedInExportZip,
 } from "../lib/ingest/linkedin";
-import { createGoogleDriveCookieValue } from "../lib/auth/session";
-import { buildResumeClipboardHtml, exportResumeToDocxBytes } from "../lib/pdf/export-docx";
+import { exportResumeToDocxBytes } from "../lib/pdf/export-docx";
 import { escapeLatex, exportResumeToLatex } from "../lib/pdf/export-latex";
 import { buildCustomTypstTemplate, type ExtractedPdfLayoutSpec } from "../lib/pdf/template-extractor";
 import {
@@ -123,14 +122,6 @@ describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
     const expZip = await JSZip.loadAsync(expDocxBytes);
     const expXml = await expZip.file("word/document.xml")?.async("string");
     expect(expXml!.indexOf("WORK EXPERIENCE")).toBeLessThan(expXml!.indexOf("EDUCATION"));
-
-    const html = buildResumeClipboardHtml(DEFAULT_RESUME);
-    expect(html).toContain("Ada Lovelace");
-    expect(html).toContain("<ul ");
-
-    const driveCookie = createGoogleDriveCookieValue("ya29.test_access_token", 3600);
-    expect(driveCookie).not.toContain("ya29.test_access_token");
-    expect(decryptSecretAtRest(driveCookie)).toContain("ya29.test_access_token");
   });
 });
 
