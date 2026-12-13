@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import Link from "next/link";
 import { ChevronDown, FileText, Loader2, Target, Upload } from "lucide-react";
 import { extractJobDescriptionFromFile } from "@/lib/pdf/extract-jd";
 import { saveInitialJobDescription } from "@/lib/ui/client-store";
@@ -97,6 +98,11 @@ export function TargetJdPanel({
           <div className="flex items-center gap-2 min-w-0">
             <Target className="h-3.5 w-3.5 text-amber-400 shrink-0" />
             <span className="text-xs font-semibold text-zinc-200 truncate">{title}</span>
+            {!persist && (
+              <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] text-amber-300 shrink-0">
+                NOT SAVED
+              </span>
+            )}
             {value.trim() && (
               <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300 shrink-0">
                 <span className="led-jewel led-emerald !h-1.5 !w-1.5" />
@@ -129,7 +135,21 @@ export function TargetJdPanel({
 
       {open && (
         <div className="drawer-unfold mt-2.5 space-y-2">
-          <p className="text-[11px] text-zinc-400 leading-relaxed">{helperText}</p>
+          <p className="text-[11px] text-zinc-400 leading-relaxed">
+            {helperText}
+            {!persist && (
+              <>
+                {" "}
+                <span className="text-amber-200 font-medium">
+                  Not saved in Instant Demo (erased on reload) —{" "}
+                  <Link href="/studio" className="text-emerald-300 underline hover:text-emerald-200">
+                    upload in Studio to save
+                  </Link>
+                  .
+                </span>
+              </>
+            )}
+          </p>
           <textarea
             rows={3}
             value={value}
@@ -147,6 +167,11 @@ export function TargetJdPanel({
               )}
               {uploadError && <span className="text-red-300">{uploadError}</span>}
             </div>
+            {!persist && (
+              <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] text-amber-300 shrink-0">
+                NOT SAVED
+              </span>
+            )}
             {value.trim() && (
               <button
                 type="button"

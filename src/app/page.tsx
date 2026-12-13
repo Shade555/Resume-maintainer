@@ -308,6 +308,16 @@ export default function HomePage() {
             />
 
             <TargetJdPanel value={initialJd} onChange={setInitialJd} persist={false} />
+
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-200 leading-relaxed">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Note (Instant Demo):</strong> Your <strong>GitHub username, LinkedIn upload, and Target Job Description</strong> here are <strong>not saved</strong> and are erased once you reload or restart the website.{" "}
+                <Link href="/studio" className="font-semibold text-emerald-300 underline hover:text-emerald-200">
+                  Upload &amp; sync in the Studio page to save →
+                </Link>
+              </span>
+            </div>
           </div>
 
           {/* Pipeline Telemetry Strip */}

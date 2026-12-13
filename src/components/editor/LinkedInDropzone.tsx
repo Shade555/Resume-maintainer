@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, FileArchive, FileText, Info, Loader2, Upload, X } from "lucide-react";
+import { CheckCircle2, FileArchive, FileText, Info, Loader2, Upload, X } from "lucide-react";
 import { TactileButton } from "@/components/TactileButton";
 import type { Resume } from "@/lib/schema/resume";
 import { buildAIHeaders } from "@/lib/ui/client-store";
@@ -98,12 +98,14 @@ export function LinkedInDropzone({ onSeedImported, demoOnlyNotice = false }: Lin
             Zero scraping: drop a Resume PDF or LinkedIn export to populate Education, Experience, Leadership &amp; Certifications automatically{demoOnlyNotice ? "." : " (saved locally in Studio; edit Name & Contact under Studio → Basics)."}
           </p>
           {demoOnlyNotice && (
-            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="mt-1 inline-flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-amber-300">
+              <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[9px]">
+                NOT SAVED
+              </span>
               <span>
-                <strong>Instant Demo Sandbox:</strong> Info uploaded or generated here is <strong>not saved</strong> and is erased once you reload or restart the website.{" "}
-                <Link href="/studio" className="font-semibold text-emerald-300 underline hover:text-emerald-200">
-                  Upload in Studio page to save →
+                Temporary in Instant Demo (erased on reload) —{" "}
+                <Link href="/studio" className="text-emerald-300 underline hover:text-emerald-200">
+                  upload in Studio to save
                 </Link>
               </span>
             </div>
