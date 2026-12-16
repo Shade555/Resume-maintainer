@@ -2,6 +2,8 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   auditGeneratedResumeClaims,
+  compactDigestForPrompt,
+  compactResumeForPrompt,
   deterministicSynthesizeFromGitHub,
   diffAndProposeUpdates,
   tailorForJobDescription,
@@ -395,6 +397,70 @@ describe("Resume Synthesis, Diff Lock Safety & JD Tailoring", () => {
     const diffs = computeResumeDiff(DEFAULT_RESUME, modifiedResume);
     expect(diffs.some((d) => d.section === "basics" && d.text.includes("Updated Candidate"))).toBe(true);
     expect(diffs.some((d) => d.section === "template" && d.text.includes("jake-ats"))).toBe(true);
+  });
+
+  it("compacts resume and GitHub digest payloads to fit tight Groq TPM budgets", () => {
+    const bloatedResume = {
+      ...DEFAULT_RESUME,
+      meta: {
+        ...DEFAULT_RESUME.meta,
+        customTemplateTypst: "#set page(paper: \"us-letter\")\n" + "x".repeat(4000),
+      },
+      projects: DEFAULT_RESUME.projects.map((p) => ({
+        ...p,
+        highlights: p.highlights.map((h) => ({
+          ...h,
+          evidence: "some-long-evidence-repo/README.md",
+          claimWarning: "Verify metric",
+          needsReview: true,
+        })),
+      })),
+    };
+
+    const compactRes = compactResumeForPrompt(bloatedResume);
+    const serializedRes = JSON.stringify(compactRes);
+    expect(serializedRes).not.toContain("customTemplateTypst");
+    expect(serializedRes).not.toContain("Verify metric");
+    expect(serializedRes).not.toContain("some-long-evidence-repo");
+    expect(serializedRes).toContain(DEFAULT_RESUME.basics.name);
+
+    const largeDigest = {
+      username: "octocat",
+      name: "The Octocat",
+      bio: "Systems Builder",
+      company: "GitHub",
+      location: "San Francisco",
+      blog: "https://octocat.dev",
+      email: null,
+      avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
+      followers: 100,
+      publicRepos: 10,
+      fetchedAt: "2026-12-16T00:00:00.000Z",
+      organizations: [{ login: "oss", description: "Maintainer" }],
+      repos: Array.from({ length: 8 }, (_, idx) => ({
+        name: `repo-${idx}`,
+        fullName: `octocat/repo-${idx}`,
+        description: `Description ${idx}`,
+        url: `https://github.com/octocat/repo-${idx}`,
+        stars: 100 - idx,
+        forks: 5,
+        language: "TypeScript",
+        topics: ["ai", "typst", "nextjs", "postgres", "docker", "extra"],
+        updatedAt: "2026-12-16T00:00:00.000Z",
+        pushedAt: "2026-12-16T00:00:00.000Z",
+        readmeExcerpt: "R".repeat(3000),
+        dependencies: ["next", "react", "zod", "ai", "drizzle-orm"],
+        recentMergedPrs: ["PR 1", "PR 2", "PR 3", "PR 4"],
+        recentCommits: ["Commit 1", "Commit 2"],
+      })),
+    };
+
+    const compactDig = compactDigestForPrompt(largeDigest, { maxRepos: 4, maxReadmeChars: 120 });
+    const serializedDig = JSON.stringify(compactDig);
+    expect(compactDig.repos).toHaveLength(4);
+    expect(serializedDig).not.toContain("avatarUrl");
+    expect(serializedDig).not.toContain("fetchedAt");
+    expect(serializedDig.length).toBeLessThan(3500);
   });
 });
 

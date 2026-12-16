@@ -231,9 +231,118 @@ function coerceResumeLikePayload(raw: unknown): unknown {
   return obj;
 }
 
+function skipsNativeStructuredOutput(model: LanguageModel): boolean {
+  const provider =
+    typeof model === "object" && model !== null && "provider" in model
+      ? String((model as { provider?: unknown }).provider ?? "")
+      : "";
+  return provider.startsWith("groq") || provider.startsWith("local-llm");
+}
+
+/**
+ * Strips heavy layout/provenance fields (like cloned Typst templates, metrics, and evidence strings)
+ * before sending a Resume into LLM prompts so token usage stays tiny on Groq / local models.
+ */
+export function compactResumeForPrompt(resume: Partial<Resume>): Record<string, unknown> {
+  return {
+    ...(resume.meta ? { meta: { theme: resume.meta.theme, careerStage: resume.meta.careerStage } } : {}),
+    ...(resume.basics
+      ? {
+          basics: {
+            name: resume.basics.name,
+            label: resume.basics.label,
+            github: resume.basics.github,
+            location: resume.basics.location,
+            summary: resume.basics.summary?.slice(0, 400),
+          },
+        }
+      : {}),
+    ...(resume.work
+      ? {
+          work: resume.work.map((w) => ({
+            id: w.id,
+            company: w.company,
+            position: w.position,
+            startDate: w.startDate,
+            endDate: w.endDate,
+            highlights: w.highlights.map((h) => ({
+              id: h.id,
+              text: h.text,
+              locked: h.locked,
+            })),
+          })),
+        }
+      : {}),
+    ...(resume.projects
+      ? {
+          projects: resume.projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            techStack: p.techStack.slice(0, 8),
+            visible: p.visible,
+            highlights: p.highlights.map((h) => ({
+              id: h.id,
+              text: h.text,
+              locked: h.locked,
+            })),
+          })),
+        }
+      : {}),
+    ...(resume.education ? { education: resume.education } : {}),
+    ...(resume.leadership ? { leadership: resume.leadership } : {}),
+    ...(resume.skills ? { skills: resume.skills } : {}),
+    ...(resume.achievements ? { achievements: resume.achievements } : {}),
+  };
+}
+
+/**
+ * Compresses GitHubDigest READMEs & commits to stay comfortably within Groq 8,000 TPM limits.
+ */
+export function compactDigestForPrompt(
+  digest: GitHubDigest,
+  options?: { maxRepos?: number; maxReadmeChars?: number }
+): Record<string, unknown> {
+  const maxRepos = options?.maxRepos ?? 6;
+  const maxReadmeChars = options?.maxReadmeChars ?? 420;
+  return {
+    username: digest.username,
+    name: digest.name,
+    bio: digest.bio,
+    location: digest.location,
+    publicRepos: digest.publicRepos,
+    organizations: digest.organizations.slice(0, 4),
+    repos: digest.repos.slice(0, maxRepos).map((r) => ({
+      name: r.name,
+      fullName: r.fullName,
+      description: r.description?.slice(0, 220) ?? null,
+      stars: r.stars,
+      language: r.language,
+      topics: r.topics.slice(0, 6),
+      dependencies: r.dependencies.slice(0, 10),
+      ...(r.latestRelease ? { release: r.latestRelease.tagName } : {}),
+      ...(r.recentMergedPrs.length > 0 ? { mergedPrs: r.recentMergedPrs.slice(0, 3) } : {}),
+      ...(maxReadmeChars > 0 && r.readmeExcerpt
+        ? { readmeExcerpt: r.readmeExcerpt.slice(0, maxReadmeChars) }
+        : {}),
+    })),
+  };
+}
+
+function isTokenLimitError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("request too large") ||
+    msg.includes("tokens per minute") ||
+    msg.includes("tpm") ||
+    msg.includes("rate_limit_exceeded") ||
+    msg.includes("context length") ||
+    msg.includes("413")
+  );
+}
+
 /**
  * Generates a Zod-validated object using Vercel AI SDK's Output.object(),
- * with an automatic JSON-extraction & 1-shot repair fallback for Groq / OpenAI-compatible / Ollama models.
+ * skipping double-call schema failures on Groq/local models and adding 1-shot JSON repair.
  */
 export async function generateStructuredObject<T>({
   model,
@@ -248,19 +357,21 @@ export async function generateStructuredObject<T>({
   prompt: string;
   coerce?: (raw: unknown) => unknown;
 }): Promise<T> {
-  try {
-    const res = await generateText({
-      model,
-      output: Output.object({ schema }),
-      system,
-      prompt,
-      temperature: 0.25,
-    });
-    if (res.output) {
-      return res.output;
+  if (!skipsNativeStructuredOutput(model)) {
+    try {
+      const res = await generateText({
+        model,
+        output: Output.object({ schema }),
+        system,
+        prompt,
+        temperature: 0.25,
+      });
+      if (res.output) {
+        return res.output;
+      }
+    } catch {
+      // Fall through to raw JSON generation + coercion + repair
     }
-  } catch {
-    // Fall through to raw JSON generation + coercion + repair for Groq / local models
   }
 
   const rawAttempt = await generateText({
@@ -644,13 +755,8 @@ export async function synthesizeResumeFromSources({
     };
   }
 
-  try {
-    const generated = await generateStructuredObject({
-      model,
-      schema: ResumeSchema,
-      coerce: coerceResumeLikePayload,
-      system: RESUME_WRITER_SYSTEM,
-      prompt: `Generate a complete 1-page parse-safe resume JSON from these sources using the exact keys:
+  const buildSynthesizePrompt = (digestBudget: { maxRepos: number; maxReadmeChars: number }) =>
+    `Generate a complete 1-page parse-safe resume JSON from these sources using the exact keys:
 {
   "meta": { "theme": "ats-2026", "careerStage": "entry", "targetPageCount": 1, "showEmptySections": true, "lastSyncedAt": "...", "lockedFieldIds": [] },
   "basics": { "name": "", "label": "", "email": "", "phone": "", "location": "", "url": "", "github": "", "linkedin": "", "summary": "" },
@@ -663,17 +769,38 @@ export async function synthesizeResumeFromSources({
 }
 
 Keep top 3-4 highest-signal projects (clean 3-6 word subtitle, normalized stack names, 2-3 cohesive XYZ bullets, NO raw commit strings). Always write a strong 2-3 sentence basics.summary, preserve any linkedinSeed work/education/leadership/achievements, and map GitHub organizations into leadership when relevant.${
-        jobDescription
-          ? `\n\nINITIAL TARGET JOB DESCRIPTION (prioritize choosing the 3-4 repositories & genuine stack keywords from GITHUB DIGEST that best fit this role — never drop a matching project solely due to lower star count, and never fabricate skills/metrics):\n${jobDescription}`
-          : ""
-      }
+      jobDescription
+        ? `\n\nINITIAL TARGET JOB DESCRIPTION (prioritize matching repos & genuine stack keywords without inventing metrics):\n${jobDescription.slice(0, 1800)}`
+        : ""
+    }
 
 GITHUB DIGEST:
-${JSON.stringify(githubDigest, null, 2)}
+${JSON.stringify(compactDigestForPrompt(githubDigest, digestBudget))}
 
 OPTIONAL LINKEDIN / RESUME SEED:
-${linkedinSeed ? JSON.stringify(linkedinSeed, null, 2) : "None provided"}`,
-    });
+${linkedinSeed ? JSON.stringify(compactResumeForPrompt(linkedinSeed)) : "None provided"}`;
+
+  try {
+    let generated: Resume;
+    try {
+      generated = await generateStructuredObject({
+        model,
+        schema: ResumeSchema,
+        coerce: coerceResumeLikePayload,
+        system: RESUME_WRITER_SYSTEM,
+        prompt: buildSynthesizePrompt({ maxRepos: 6, maxReadmeChars: 420 }),
+      });
+    } catch (firstErr) {
+      if (!isTokenLimitError(firstErr)) throw firstErr;
+      // Retry once with ultra-compact repo summaries when hitting strict TPM caps (e.g. Groq 8k TPM)
+      generated = await generateStructuredObject({
+        model,
+        schema: ResumeSchema,
+        coerce: coerceResumeLikePayload,
+        system: RESUME_WRITER_SYSTEM,
+        prompt: buildSynthesizePrompt({ maxRepos: 4, maxReadmeChars: 0 }),
+      });
+    }
 
     const normalized = ResumeSchema.parse({
       ...generated,
@@ -766,7 +893,7 @@ export async function diffAndProposeUpdates({
     }
   }
 
-  if (!model) {
+  const buildDeterministicDiff = (fallbackReason: string): { patch: ResumePatch; meta: AgentMetadata } => {
     const existingNames = new Set(currentResume.projects.map((p) => p.name.toLowerCase()));
     const jdKeywords = extractJdKeywords(jobDescription);
     const candidateRepos = githubDigest.repos.filter((r) => !existingNames.has(r.name.toLowerCase()));
@@ -824,24 +951,55 @@ export async function diffAndProposeUpdates({
       meta: {
         providerLabel,
         usedFallback: true,
-        fallbackReason: "Deterministic diff engine used (no LLM key configured).",
+        fallbackReason,
       },
     };
+  };
+
+  if (!model) {
+    return buildDeterministicDiff("Deterministic diff engine used (no LLM key configured).");
   }
 
-  const patch = await generateStructuredObject({
-    model,
-    schema: ResumePatchSchema,
-    system: `${RESUME_WRITER_SYSTEM}
+  const diffSystem = `${RESUME_WRITER_SYSTEM}
 You are proposing an incremental ResumePatch diff based on fresh GitHub activity.
 CRITICAL RULE: NEVER propose modifying or replacing any highlight whose ID is in LOCKED_HIGHLIGHT_IDS: ${JSON.stringify(Array.from(lockedIds))}.
-Only propose genuinely high-value additions (new repos, newly adopted stack keywords, or stronger rewrites for UNLOCKED bullets). Include a clear "reason" for every item.${
-      jobDescription
-        ? `\n\nTARGET JOB DESCRIPTION (prioritize matching repos & keywords from FRESH GITHUB DIGEST without inventing experience):\n${jobDescription}`
-        : ""
-    }`,
-    prompt: `CURRENT RESUME:\n${JSON.stringify(currentResume, null, 2)}\n\nFRESH GITHUB DIGEST:\n${JSON.stringify(githubDigest, null, 2)}`,
-  });
+Return JSON with keys: {"summary": string, "items": [{"id": string, "section": "projects"|"work"|"skills"|"basics"|"achievements", "action": "add"|"update", "targetId"?: string, "title": string, "reason": string, "newProject"?: {...}, "newHighlights"?: [...], "newSkillKeywords"?: {"category": string, "keywords": string[]}, "updatedSummary"?: string}]}.
+Only propose genuinely high-value additions or stronger rewrites for UNLOCKED bullets.${
+    jobDescription
+      ? `\nTARGET JOB DESCRIPTION (prioritize matching repos & keywords):\n${jobDescription.slice(0, 1500)}`
+      : ""
+  }`;
+
+  const compactResume = compactResumeForPrompt(currentResume);
+  const buildDiffPrompt = (digestBudget: { maxRepos: number; maxReadmeChars: number }) =>
+    `CURRENT RESUME:\n${JSON.stringify(compactResume)}\n\nFRESH GITHUB DIGEST:\n${JSON.stringify(
+      compactDigestForPrompt(githubDigest, digestBudget)
+    )}`;
+
+  let patch: ResumePatch;
+  try {
+    try {
+      patch = await generateStructuredObject({
+        model,
+        schema: ResumePatchSchema,
+        system: diffSystem,
+        prompt: buildDiffPrompt({ maxRepos: 6, maxReadmeChars: 360 }),
+      });
+    } catch (firstErr) {
+      if (!isTokenLimitError(firstErr)) throw firstErr;
+      // Retry once without README excerpts for strict TPM caps (e.g. Groq 8k TPM)
+      patch = await generateStructuredObject({
+        model,
+        schema: ResumePatchSchema,
+        system: diffSystem,
+        prompt: buildDiffPrompt({ maxRepos: 4, maxReadmeChars: 0 }),
+      });
+    }
+  } catch (err) {
+    return buildDeterministicDiff(
+      `Fell back to deterministic GitHub diff: ${err instanceof Error ? err.message : "Model request failed"}`
+    );
+  }
 
   const sourceBlob = buildSourceGroundingBlob(githubDigest, currentResume);
   const auditedPatch: ResumePatch = {
@@ -961,7 +1119,7 @@ export async function tailorForJobDescription({
       system: `${RESUME_WRITER_SYSTEM}
 You are tailoring a developer's master resume for a specific Job Description without inventing experience.
 Analyze keyword alignment, re-order project IDs by relevance to the JD, and suggest targeted bullet refinements ONLY for unlocked highlights.`,
-      prompt: `MASTER RESUME:\n${JSON.stringify(resume, null, 2)}\n\nTARGET JOB DESCRIPTION:\n${jobDescription}`,
+      prompt: `MASTER RESUME:\n${JSON.stringify(compactResumeForPrompt(resume))}\n\nTARGET JOB DESCRIPTION:\n${jobDescription.slice(0, 2200)}`,
     });
 
     return {
@@ -1016,7 +1174,7 @@ export async function trimBulletsForOnePage({
     schema: TrimOutputSchema,
     system: `${RESUME_WRITER_SYSTEM}
 Condense the lowest-signal UNLOCKED bullets by ~20% so the resume fits on 1 page while preserving all metrics and never modifying highlights where locked === true.`,
-    prompt: `RESUME TO CONDENSE TO 1 PAGE:\n${JSON.stringify(resume, null, 2)}`,
+    prompt: `RESUME TO CONDENSE TO 1 PAGE:\n${JSON.stringify(compactResumeForPrompt(resume))}`,
   });
 
   return {
