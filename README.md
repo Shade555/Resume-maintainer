@@ -42,15 +42,15 @@ Open `http://localhost:3000`:
 - Run the **Zero-Login Instant Demo** on `/` with any GitHub username (`@karpathy`, `@rauchg`, `@gaearon`, `@torvalds`, or your own).
 - If `DEFAULT_AI_API_KEY` and `DATABASE_URL` are omitted, CommitCV uses its deterministic GitHub synthesis engine and local `.data/store.json` storage out of the box.
 
-### Option 2: 1-Click Cloud Deploy (Vercel / Railway / Render)
-1. Push or import this repository into **Vercel** (or Railway / Render).
-2. Add a managed PostgreSQL database (e.g., **Supabase**, **Neon**, or Railway Postgres) and set `DATABASE_URL`.
+### Option 2: 1-Click Cloud Deploy (Vercel + Neon Postgres)
+1. Push or import this repository into **Vercel** (live reference deployment: [`resume-maintainer.vercel.app`](https://resume-maintainer.vercel.app)).
+2. Attach a **Neon Postgres** database (via `neon init` + `neon.ts` or Vercel dashboard) and set `DATABASE_URL` — tables (`users`, `resumes`, and `resumes_username_slug_idx`) auto-bootstrap on startup.
 3. Configure environment variables from [`.env.example`](./.env.example):
-   - `NEXT_PUBLIC_BASE_URL` — Your deployed URL (e.g. `https://commitcv.vercel.app`)
-   - `DEFAULT_AI_PROVIDER` + `DEFAULT_AI_MODEL` + `DEFAULT_AI_API_KEY` — Server default model for the free instant demo
+   - `NEXT_PUBLIC_BASE_URL` — Your deployed URL (optional on Vercel/Render/Railway; [`resolveBaseUrl`](src/lib/env/runtime.ts) auto-detects platform URLs)
+   - `GITHUB_TOKEN` — Recommended server-side GitHub PAT to raise unauthenticated `/try` mining rate limits from 60 req/hr to 5,000 req/hr
    - `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` — GitHub OAuth app credentials (Callback URL: `<NEXT_PUBLIC_BASE_URL>/api/auth/callback`)
-   - `GITHUB_TOKEN` — Optional server-side GitHub PAT to raise unauthenticated `/try` rate limits from 60 req/hr to 5,000 req/hr
-   - `SESSION_SECRET` & `ENCRYPTION_SECRET` — Random 32+ char secrets
+   - `SESSION_SECRET` & `ENCRYPTION_SECRET` — Random 32+ char hex secrets for signed cookies & AES-256-GCM key storage
+   - `DEFAULT_AI_PROVIDER` + `DEFAULT_AI_MODEL` + `DEFAULT_AI_API_KEY` — Optional hosted default LLM for visitors (when unset, `/api/ai/status` reports `Not available yet` cleanly and falls back to Deterministic / BYOK)
 4. Build command: `npm run build` (automatically copies Typst WASM + PDF.js worker assets into `public/`).
 
 ### Option 3: 1-Command Docker Self-Host (+ Optional Local Ollama)
@@ -84,7 +84,7 @@ Each subsystem below is implemented and wired end-to-end in this repository.
     1. **Hosted Default (`hosted`):** Uses server-side `DEFAULT_AI_API_KEY` (`google`, `openai`, `anthropic`, `groq`, or `openrouter`) with sliding-window rate limiting (`checkHostedRateLimit`), plus an automatic deterministic fallback when unconfigured. [`GET /api/ai/status`](src/app/api/ai/status/route.ts) reports live `hostedAvailable` and deployment state to both the UI and the Shields.io README badge automatically.
     2. **Bring Your Own Key (`byok`):** Supports OpenAI, Anthropic, Google Gemini, Groq, and OpenRouter. **Ephemeral Privacy Mode** by default (stored in browser `localStorage` and sent per-request via `x-ai-api-key` / `x-ai-provider` headers, never persisted to DB). Users can optionally opt into **AES-256-GCM encryption at rest** (`encryptSecretAtRest` / `decryptSecretAtRest`) via `/api/settings/sync-key` for scheduled background syncs.
     3. **Self-Hosted / Local (`local`):** Connects to any OpenAI-compatible `baseURL` (`http://localhost:11434/v1` for Ollama, LM Studio, or vLLM) with a **Test Connection** probe (`/api/ai/test-local`), `OLLAMA_ORIGINS="*" ollama serve` CORS guidance, and automatic JSON-extraction + 1-shot Zod schema repair for smaller local models.
-  - Four focused agents in `src/lib/ai/agents.ts`: `synthesizeResumeFromSources`, `diffAndProposeUpdates`, `tailorForJobDescription`, and `trimBulletsForOnePage`.
+  - Four focused agents in `src/lib/ai/agents.ts`: `synthesizeResumeFromSources`, `diffAndProposeUpdates`, `tailorForJobDescription`, and `trimBulletsForOnePage` — paired with prompt compaction (`compactResumeForPrompt`, `compactDigestForPrompt`), single-pass JSON mode for Groq/local models to stay under 8,000 TPM limits, and deterministic fallbacks.
 
 ### 3. Multi-Source Ingestion Engine (GitHub + Compliant LinkedIn)
 - **Files:** `src/lib/ingest/github.ts`, `src/lib/ingest/linkedin.ts`, `src/app/api/ingest/*`, `packages/chrome-extension/`
@@ -120,33 +120,33 @@ Each subsystem below is implemented and wired end-to-end in this repository.
 | **5. Career Switcher (`@samir-patel-dev`)** | `Positions.csv` (`Operations Shift Supervisor`) + 2 public TS repos | Preserves non-tech job title verbatim (zero fake seniority) and puts verified projects first (`entry` order) |
 
 ### 6. Tactile Skeuomorphic Hardware Console UI
-- **Files:** `src/app/globals.css`, `src/lib/ui/sound.ts`, `src/lib/ui/client-store.ts`, `src/components/TactileButton.tsx`, `src/components/ConsoleNavbar.tsx`, `src/app/page.tsx`, `src/app/studio/page.tsx`, `src/app/tailor/page.tsx`, `src/app/settings/page.tsx`
+- **Files:** `src/app/globals.css`, `src/lib/ui/sound.ts`, `src/lib/ui/client-store.ts`, `src/lib/schema/version-history.ts`, `src/components/TactileButton.tsx`, `src/components/ConsoleNavbar.tsx`, `src/components/GuidedTutorial.tsx`, `src/app/page.tsx`, `src/app/studio/page.tsx`, `src/app/tailor/page.tsx`, `src/app/settings/page.tsx`
 - **Details:**
-  - **Physical Hardware Aesthetic:** Brushed anodized slate chassis, recessed instrument wells, corner screw rivets, glowing emerald/amber/red LED jewels, sculpted beveled keycap buttons with physical depress travel (`translateY(3px)`), hit-target stabilizers, and Web Audio API synthesized mechanical switch clicks (with a navbar mute toggle).
+  - **Physical Hardware Aesthetic:** Brushed anodized slate chassis, recessed instrument wells, corner screw rivets, glowing emerald/amber/red LED jewels, skeuomorphic scrollbars, sculpted beveled keycap buttons with physical depress travel (`translateY(3px)`), hit-target stabilizers, and Web Audio API synthesized mechanical switch clicks (with clean AudioContext recovery and a navbar mute toggle).
   - **4 Dedicated Workspaces & Guided Tour:**
     - **Navbar `Tutorial` Button (`GuidedTutorial`):** Interactive 9-step walkthrough that automatically navigates across routes, spotlights each module, explains controls in dialogue cards, and offers an instant **`End Tutorial`** exit (`Esc`) on every step.
-    - `/` — Ephemeral Instant Demo sandbox (nothing uploaded or generated here is saved across reloads), smart **Demo ON/OFF Switch**, optional Step-1 Target JD PDF/text pre-tailoring, reviewable diff workbench, and 5 before/after synthetic personas.
-    - `/studio` — Persistent Resume Workbench (only Studio saves to localStorage/DB): split-screen Basics/Work/Projects/History editor, optional Pre-Tailor Target JD PDF/text input, bullet provenance & lock latches, Git-style resume version snapshots (`Commit` / `Diff` / `Checkout`), LinkedIn PDF/ZIP dropzone, and live WASM PDF preview.
-    - `/tailor` — Non-destructive Job Description branching with PDF/text JD upload, keyword alignment telemetry, and versioned variant saving without mutating `master`.
-    - `/settings` — 3-mode AI provider switcher, workspace/OAuth sign-in, Chrome extension token, and `.github/workflows/commitcv.yml` generator.
+    - `/` — Ephemeral Instant Demo sandbox (nothing uploaded or generated here is saved across reloads), smart **Demo ON/OFF Switch**, optional Step-1 Target JD PDF/text pre-tailoring, reviewable diff workbench, live `/api/ai/status` pill, and 5 before/after synthetic personas.
+    - `/studio` — Persistent Resume Workbench (only Studio saves to `localStorage`/DB): split-screen Basics/Work/Projects/History editor, optional Pre-Tailor Target JD PDF/text input, bullet provenance & lock latches, Git-style resume version snapshots (`Commit` / `Diff` / `Checkout`), LinkedIn PDF/ZIP dropzone with export guide, Clone PDF Format, and live WASM PDF preview.
+    - `/tailor` — Non-destructive Job Description branching with PDF/text JD upload, keyword alignment telemetry in the compiled PDF text stream, and versioned variant saving without mutating `master`.
+    - `/settings` — 3-mode AI provider switcher with automatic `Not available yet` / `Live` Hosted LLM detection, GitHub OAuth sign-in, Chrome extension token, and `.github/workflows/commitcv.yml` generator.
 
-### 7. Persistence, Auth, Permanent PDFs & Dynamic SVG Badges
-- **Files:** `src/lib/db/schema.ts`, `src/lib/db/store.ts`, `src/lib/auth/session.ts`, `src/app/api/resumes/route.ts`, `src/app/api/auth/*`, `src/app/u/[username]/pdf/route.ts`, `src/app/api/badge/[username]/route.ts`, `next.config.ts`
+### 7. Persistence, Auth, Security Lockdown, Permanent PDFs & Dynamic Badges
+- **Files:** `src/lib/db/schema.ts`, `src/lib/db/store.ts`, `src/lib/auth/session.ts`, `src/app/api/resumes/route.ts`, `src/app/api/settings/sync-key/route.ts`, `src/app/api/auth/*`, `src/app/u/[username]/pdf/route.ts`, `src/app/api/badge/[username]/route.ts`, `next.config.ts`
 - **Details:**
-  - **Dual Storage Adapter:** Uses Drizzle ORM + PostgreSQL (`DATABASE_URL`, compatible with Supabase Postgres or Docker Postgres) when configured, and automatically falls back to `.data/store.json` locally when `DATABASE_URL` is omitted.
-  - **GitHub OAuth + Local Workspace Claim:** HMAC-SHA256 signed HTTP-only session cookies with optional GitHub OAuth (`/api/auth/github`) or local handle claim (`/api/auth/session`).
+  - **Dual Storage Adapter:** Uses Drizzle ORM + Neon/PostgreSQL (`DATABASE_URL`) when configured, and automatically falls back to `.data/store.json` locally when `DATABASE_URL` is omitted.
+  - **GitHub OAuth + Production Route Isolation:** HMAC-SHA256 signed HTTP-only session cookies with GitHub OAuth (`/api/auth/github`), locking private resume variants (`GET`/`POST /api/resumes`) and personal ingest tokens (`/api/settings/sync-key`) to the signed-in user in production while keeping local self-host mode seamless.
   - **Viral Distribution Endpoints:** Permanent live PDF URL at `/u/[username].pdf` (rewritten to `/u/[username]/pdf`) and dynamic shields-style SVG badge at `/api/badge/[username]` (`Resume | Updated Xm/Xh/Xd ago`) ready to embed in any GitHub Profile README.
 
 ### 8. Standalone "CI/CD for Your Career" GitHub Action
 - **Files:** `packages/github-action/action.yml`, `packages/github-action/src/index.ts`, `packages/github-action/dist/index.js`, `.github/workflows/commitcv.yml`
 - **Details:**
-  - Scheduled/release-triggered TypeScript GitHub Action that scans recent GitHub activity, updates `resume.json` (preserving `locked: true` bullets), compiles `resume.pdf` and `preview.png` via Typst CLI, pushes a `commitcv/update-YYYY-MM-DD` branch, and opens a Pull Request with a Markdown summary + embedded `preview.png` image.
+  - Scheduled/release-triggered TypeScript GitHub Action that scans recent GitHub activity, updates `resume.json` (preserving `locked: true` bullets), compiles `resume.pdf` (supports `ats-2026` and all built-in templates) and `preview.png` via Typst CLI, pushes a `commitcv/update-YYYY-MM-DD` branch, and opens a Pull Request with a Markdown summary + embedded `preview.png` image.
 
-### 9. Docker Self-Host & Database Bootstrapping
-- **Files:** `Dockerfile`, `docker-compose.yml`, `drizzle.config.ts`, `drizzle/`, `.env.example`
+### 9. Docker Self-Host, Neon Project Config & Database Bootstrapping
+- **Files:** `Dockerfile`, `docker-compose.yml`, `drizzle.config.ts`, `drizzle/`, `neon.ts`, `.env.example`
 - **Details:**
   - Multi-stage `Dockerfile` bundling Next.js standalone output and the lightweight Typst CLI binary (`<50MB`), paired with `docker-compose.yml` (`app`, `postgres`, and `--profile ollama`).
-  - Automatic PostgreSQL table creation (`users`, `resumes`, and `resumes_username_slug_idx`) on startup with zero manual CLI steps required, plus generated `drizzle/` SQL migrations for Drizzle Kit workflows.
+  - Configured with `neon.ts` (`@neon/config`) for Neon Postgres branching + automatic table bootstrapping (`users`, `resumes`, and `resumes_username_slug_idx`) on startup with zero manual CLI steps required.
 
 ---
 

@@ -17,6 +17,7 @@ export default function SettingsPage() {
   } | null>(null);
   const [localHandle, setLocalHandle] = useState("");
   const [ingestToken, setIngestToken] = useState<string>("");
+  const [tokenAuthRequired, setTokenAuthRequired] = useState(false);
   const [copiedWorkflow, setCopiedWorkflow] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
 
@@ -31,6 +32,10 @@ export default function SettingsPage() {
     if (keyRes.ok) {
       const data = (await keyRes.json()) as { ingestToken?: string };
       setIngestToken(data.ingestToken || "");
+      setTokenAuthRequired(false);
+    } else if (keyRes.status === 401) {
+      setIngestToken("");
+      setTokenAuthRequired(true);
     }
   };
 
@@ -136,7 +141,7 @@ jobs:
           )}
         </div>
 
-        {!sessionInfo?.authenticated && (
+        {!sessionInfo?.authenticated && !sessionInfo?.oauthEnabled && (
           <form onSubmit={handleLocalClaim} className="skeuo-well rounded-xl p-3 flex flex-col sm:flex-row gap-2">
             <input
               type="text"
@@ -175,7 +180,10 @@ jobs:
           </div>
           <div className="flex items-center justify-between gap-2 rounded-lg bg-black/50 px-3 py-2 border border-zinc-800">
             <code className="font-mono text-[11px] text-emerald-300 truncate">
-              {ingestToken || "Loading token..."}
+              {ingestToken ||
+                (tokenAuthRequired
+                  ? "Connect GitHub OAuth above to generate your personal ingest token."
+                  : "Loading token...")}
             </code>
             <TactileButton
               size="sm"

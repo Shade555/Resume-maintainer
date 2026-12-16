@@ -10,8 +10,21 @@ const BodySchema = z.object({
   apiKey: z.string().optional(),
 });
 
+function isOAuthProductionLocked(session: Awaited<ReturnType<typeof getCurrentSession>>): boolean {
+  const oauthEnabled = Boolean(
+    process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+  );
+  return oauthEnabled && process.env.NODE_ENV === "production" && !session;
+}
+
 export async function GET() {
   const session = await getCurrentSession();
+  if (isOAuthProductionLocked(session)) {
+    return NextResponse.json(
+      { error: "Sign in with GitHub to access your personal ingest token." },
+      { status: 401 }
+    );
+  }
   const username = session?.username || "local-developer";
   const profile = await upsertUserProfile({ githubUsername: username });
   return NextResponse.json({
@@ -27,6 +40,12 @@ export async function POST(req: Request) {
   try {
     const body = BodySchema.parse(await req.json());
     const session = await getCurrentSession();
+    if (isOAuthProductionLocked(session)) {
+      return NextResponse.json(
+        { error: "Please sign in with GitHub before saving background sync settings." },
+        { status: 401 }
+      );
+    }
     const username = session?.username || "local-developer";
     await upsertUserProfile({ githubUsername: username });
 

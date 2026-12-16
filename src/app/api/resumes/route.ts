@@ -21,16 +21,31 @@ const SaveBodySchema = z.object({
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const session = await getCurrentSession();
-  const username = searchParams.get("username") || session?.username || "ada-lovelace";
   const slug = searchParams.get("slug");
+  const requestedUser = searchParams.get("username")?.trim();
+  const oauthEnabled = Boolean(
+    process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+  );
+
+  if (oauthEnabled && process.env.NODE_ENV === "production" && !requestedUser && !session) {
+    return NextResponse.json(
+      { error: "Please sign in with GitHub to access private resume variants." },
+      { status: 401 }
+    );
+  }
+
+  const username = (requestedUser || session?.username || "ada-lovelace").toLowerCase();
+  const isOwner = Boolean(session && session.username.toLowerCase() === username);
 
   if (slug) {
     const record = await getResumeRecord(username, slug);
-    return NextResponse.json({ record });
+    const visible = record && (record.isPublished || isOwner) ? record : null;
+    return NextResponse.json({ record: visible });
   }
 
   const variants = await listUserResumeVariants(username);
-  return NextResponse.json({ username, variants });
+  const visibleVariants = isOwner ? variants : variants.filter((v) => v.isPublished);
+  return NextResponse.json({ username, variants: visibleVariants });
 }
 
 export async function POST(req: Request) {
