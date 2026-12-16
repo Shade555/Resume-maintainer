@@ -11,6 +11,12 @@
 
 > **Live App:** [`resume-maintainer.vercel.app`](https://resume-maintainer.vercel.app) — run the zero-login Instant Demo with any GitHub username right in your browser (uses deterministic GitHub synthesis out of the box, or paste your own Groq/Gemini/OpenAI/Claude key in [`/settings`](https://resume-maintainer.vercel.app/settings)).
 
+### Walkthrough Video
+
+[![CommitCV Walkthrough Video](https://github.com/Shade555/Resume-maintainer/releases/download/v1.0.0/demo-thumbnail.png)](https://github.com/Shade555/Resume-maintainer/releases/download/v1.0.0/commitcv-pitch.mp4)
+
+**[▶ Watch the 80s Narrated Video Walkthrough (MP4)](https://github.com/Shade555/Resume-maintainer/releases/download/v1.0.0/commitcv-pitch.mp4)** · **[Release Assets (`v1.0.0`)](https://github.com/Shade555/Resume-maintainer/releases/tag/v1.0.0)**
+
 ---
 
 ## Why CommitCV Exists (vs. Copy-Pasting Into ChatGPT)
