@@ -6,7 +6,7 @@ import { TactileButton } from "@/components/TactileButton";
 import { LinkedInDropzone } from "@/components/editor/LinkedInDropzone";
 import { AIProviderSwitcher } from "@/components/settings/AIProviderSwitcher";
 import { mergeLinkedInSeedIntoResume } from "@/lib/ingest/linkedin";
-import { loadDraftResume, saveDraftResume } from "@/lib/ui/client-store";
+import { commitAndSyncResume, loadDraftResume } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 export default function SettingsPage() {
@@ -169,7 +169,12 @@ jobs:
         <LinkedInDropzone
           onSeedImported={(seed) => {
             const current = loadDraftResume();
-            saveDraftResume(mergeLinkedInSeedIntoResume(current, seed));
+            const merged = mergeLinkedInSeedIntoResume(current, seed);
+            commitAndSyncResume(merged, {
+              trigger: "linkedin-import",
+              message: `Imported profile: ${merged.basics.name || "LinkedIn / Resume seed"}`,
+              authenticated: Boolean(sessionInfo?.authenticated),
+            });
           }}
         />
 

@@ -35,6 +35,12 @@ import { SYNTHETIC_PERSONAS } from "../lib/schema/examples";
 import { ResumeSchema } from "../lib/schema/resume";
 import { computeResumeDiff, computeResumeHash } from "../lib/schema/version-history";
 import { getRuntimeStatus, resolveBaseUrl } from "../lib/env/runtime";
+import {
+  commitAndSyncResume,
+  loadDraftResume,
+  loadResumeHistory,
+  restoreHistoryFromCloud,
+} from "../lib/ui/client-store";
 import { playTactileClick, setSoundEnabled } from "../lib/ui/sound";
 
 describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
@@ -584,5 +590,103 @@ describe("Runtime Deployment & Hosted AI Auto-Detection", () => {
     expect(deployedWithKey.hostedProvider).toBe("groq");
     expect(deployedWithKey.hostedModel).toBe("openai/gpt-oss-120b");
     expect(JSON.stringify(deployedWithKey)).not.toContain("gsk_super_secret");
+  });
+});
+
+describe("Auto-Commit & Private Cloud History Sync", () => {
+  it("commits locally when signed out and syncs private non-published snapshots when signed in", async () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    const fetchCalls: Array<{ url: string; method?: string; body?: string }> = [];
+
+    (globalThis as { window: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      dispatchEvent: () => true,
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      fetchCalls.push({
+        url,
+        method: init?.method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      if (url.startsWith("/api/resumes?username=")) {
+        return new Response(
+          JSON.stringify({
+            variants: [
+              {
+                slug: "studio-draft",
+                title: "Studio Working Backup",
+                data: {
+                  ...DEFAULT_RESUME,
+                  basics: { ...DEFAULT_RESUME.basics, name: "Cloud Restored Dev" },
+                },
+                updatedAt: "2026-12-17T00:00:00.000Z",
+              },
+              {
+                slug: "snap-1234567",
+                title: "auto-fit: Auto-fit 1 page (9.8pt)",
+                data: {
+                  ...DEFAULT_RESUME,
+                  basics: { ...DEFAULT_RESUME.basics, name: "Cloud Restored Dev" },
+                },
+                updatedAt: "2026-12-17T00:00:00.000Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      // 1. Signed out: commits locally without touching network
+      const r1 = {
+        ...DEFAULT_RESUME,
+        basics: { ...DEFAULT_RESUME.basics, name: "Local Engineer" },
+      };
+      const offlineResult = commitAndSyncResume(r1, {
+        trigger: "auto-fit",
+        message: "Auto-fit 1 page",
+        authenticated: false,
+      });
+      const offlineSync = await offlineResult.syncPromise;
+      expect(offlineSync.synced).toBe(false);
+      expect(fetchCalls).toHaveLength(0);
+      expect(loadDraftResume().basics.name).toBe("Local Engineer");
+      expect(loadResumeHistory()[0]?.trigger).toBe("auto-fit");
+
+      // 2. Signed in: saves private non-published studio-draft and snap-<hash>
+      const r2 = {
+        ...DEFAULT_RESUME,
+        basics: { ...DEFAULT_RESUME.basics, name: "Signed In Engineer" },
+      };
+      const onlineResult = commitAndSyncResume(r2, {
+        trigger: "manual",
+        message: "Saved checkpoint",
+        authenticated: true,
+      });
+      const onlineSync = await onlineResult.syncPromise;
+      expect(onlineSync.synced).toBe(true);
+      expect(fetchCalls).toHaveLength(2);
+      const bodies = fetchCalls.map((c) => JSON.parse(c.body || "{}") as { slug: string; isPublished: boolean });
+      expect(bodies.some((b) => b.slug === "studio-draft" && b.isPublished === false)).toBe(true);
+      expect(bodies.some((b) => b.slug.startsWith("snap-") && b.isPublished === false)).toBe(true);
+
+      // 3. Cloud restore merges snapshots and hydrates empty browser draft
+      const restored = await restoreHistoryFromCloud("octocat", { hydrateDraftIfEmpty: true });
+      expect(restored.draft?.basics.name).toBe("Cloud Restored Dev");
+      expect(restored.snapshotsRestored).toBe(1);
+    } finally {
+      globalThis.fetch = prevFetch;
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });

@@ -29,3 +29,4 @@ jobs:
           resume-path: "resume.json"
           output-pdf: "resume.pdf"
           template: "ats-2026"
+          dry-run: "true" # App repository smoke-test mode; omit dry-run on personal resume repos

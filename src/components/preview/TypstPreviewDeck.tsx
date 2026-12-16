@@ -27,12 +27,17 @@ import { exportResumeToDocxBlob } from "@/lib/pdf/export-docx";
 import { exportResumeToLatex } from "@/lib/pdf/export-latex";
 import { compileResumeToPdf, TIGHT_FIT_STEPS } from "@/lib/pdf/typst-compiler";
 import type { Resume, ResumeTheme } from "@/lib/schema/resume";
+import type { SnapshotTrigger } from "@/lib/schema/version-history";
 import { buildAIHeaders } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
 interface TypstPreviewDeckProps {
   resume: Resume;
   onChangeResume?: (next: Resume) => void;
+  onCommitSnapshot?: (
+    next: Resume,
+    opts: { trigger: SnapshotTrigger; message: string }
+  ) => void;
   jobDescription?: string;
   onCompiledPdf?: (pdfBytes: Uint8Array) => void;
   onPublish?: (pdfBytes: Uint8Array) => Promise<void>;
@@ -56,6 +61,7 @@ const THEMES: Array<{ id: ResumeTheme; label: string }> = [
 export function TypstPreviewDeck({
   resume,
   onChangeResume,
+  onCommitSnapshot,
   jobDescription,
   onCompiledPdf,
   onPublish,
@@ -171,12 +177,17 @@ export function TypstPreviewDeck({
         const attempt = await compileResumeToPdf(resume, step);
         const report = await runAtsXrayAnalysis(attempt.pdfBytes, resume, jobDescription);
         if (report.pageCount === 1) {
-          onChangeResume?.({
+          const fitted: Resume = {
             ...resume,
             meta: {
               ...resume.meta,
               layoutOverrides: step,
             },
+          };
+          onChangeResume?.(fitted);
+          onCommitSnapshot?.(fitted, {
+            trigger: "auto-fit",
+            message: `Auto-fit 1 page (${step.fontSize}pt)`,
           });
           setFitNote(`Fitted to 1 page via Typst layout tightening (${step.fontSize}pt).`);
           playTactileClick("success");
@@ -204,6 +215,10 @@ export function TypstPreviewDeck({
       const json = (await res.json()) as { resume?: Resume; notes?: string; error?: string };
       if (json.resume) {
         onChangeResume?.(json.resume);
+        onCommitSnapshot?.(json.resume, {
+          trigger: "auto-fit",
+          message: "Auto-fit 1 page (condensed unlocked bullets)",
+        });
         setFitNote(json.notes || "Condensed unlocked bullets to fit 1 page.");
         playTactileClick("success");
       } else {
@@ -290,7 +305,7 @@ export function TypstPreviewDeck({
       if (!res.ok || !json.typstSource) {
         throw new Error(json.error || "Could not clone format from PDF");
       }
-      onChangeResume({
+      const cloned: Resume = {
         ...resume,
         meta: {
           ...resume.meta,
@@ -299,6 +314,11 @@ export function TypstPreviewDeck({
           customTemplateName: file.name,
           layoutOverrides: undefined,
         },
+      };
+      onChangeResume(cloned);
+      onCommitSnapshot?.(cloned, {
+        trigger: "manual",
+        message: `Cloned PDF layout: ${file.name}`,
       });
       setFitNote(
         `Cloned custom layout from ${file.name}${json.spec?.summaryText ? ` (${json.spec.summaryText})` : ""}.`

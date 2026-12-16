@@ -32,15 +32,20 @@ import {
   computeResumeDiff,
   computeResumeHash,
   type ResumeSnapshot,
+  type SnapshotTrigger,
 } from "@/lib/schema/version-history";
 import {
   buildAIHeaders,
+  commitAndSyncResume,
   commitResumeSnapshot,
   deleteResumeSnapshot,
+  hasSavedUserResume,
   loadDraftResume,
   loadInitialJobDescription,
   loadResumeHistory,
+  restoreHistoryFromCloud,
   saveDraftResume,
+  syncSnapshotToCloud,
 } from "@/lib/ui/client-store";
 import { playTactileClick } from "@/lib/ui/sound";
 
@@ -183,6 +188,7 @@ export function StudioWorkspace() {
   const [commitFeedback, setCommitFeedback] = useState<string | null>(null);
   const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null);
   const [studioJd, setStudioJd] = useState<string>("");
+  const [authUser, setAuthUser] = useState<{ authenticated: boolean; username?: string } | null>(null);
 
   useEffect(() => {
     const draft = loadDraftResume();
@@ -190,6 +196,35 @@ export function StudioWorkspace() {
     setJsonText(JSON.stringify(draft, null, 2));
     setHistory(loadResumeHistory());
     setStudioJd(loadInitialJobDescription());
+
+    let cancelled = false;
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(async (data: { authenticated?: boolean; user?: { username: string } | null } | null) => {
+        if (cancelled || !data) return;
+        const nextAuth = {
+          authenticated: Boolean(data.authenticated),
+          username: data.user?.username,
+        };
+        setAuthUser(nextAuth);
+        if (nextAuth.authenticated && nextAuth.username) {
+          const shouldHydrateDraft = !hasSavedUserResume();
+          const restored = await restoreHistoryFromCloud(nextAuth.username, {
+            hydrateDraftIfEmpty: shouldHydrateDraft,
+          });
+          if (cancelled) return;
+          if (restored.draft && shouldHydrateDraft) {
+            setResume(restored.draft);
+            setJsonText(JSON.stringify(restored.draft, null, 2));
+            setCommitFeedback(`Loaded cloud draft from Neon DB (@${nextAuth.username})`);
+            setTimeout(() => setCommitFeedback(null), 2600);
+          }
+          if (restored.snapshotsRestored > 0) {
+            setHistory(restored.history);
+          }
+        }
+      })
+      .catch(() => {});
 
     const applyTabFromUrl = () => {
       const tabParam = new URLSearchParams(window.location.search).get("tab");
@@ -218,6 +253,7 @@ export function StudioWorkspace() {
     window.addEventListener("commitcv:studio-tab", handleTabEvent);
     window.addEventListener("popstate", applyTabFromUrl);
     return () => {
+      cancelled = true;
       window.removeEventListener("commitcv:history-updated", syncHistory);
       window.removeEventListener("commitcv:studio-tab", handleTabEvent);
       window.removeEventListener("popstate", applyTabFromUrl);
@@ -231,20 +267,37 @@ export function StudioWorkspace() {
     setJsonError(null);
   };
 
+  const commitWorkspaceSnapshot = (
+    nextResume: Resume,
+    opts: { trigger: SnapshotTrigger; message: string }
+  ) => {
+    const { history: nextHist, syncPromise } = commitAndSyncResume(nextResume, {
+      ...opts,
+      authenticated: authUser?.authenticated ?? false,
+    });
+    setHistory(nextHist);
+    const hash = nextHist[0]?.hash ?? computeResumeHash(nextResume);
+    setCommitFeedback(`Committed #${hash} (local)`);
+    void syncPromise.then(({ synced }) => {
+      setCommitFeedback(
+        synced ? `Committed #${hash} (local + Neon DB)` : `Committed #${hash} (local)`
+      );
+      setTimeout(() => setCommitFeedback(null), 2600);
+    });
+    return nextHist;
+  };
+
   const handleManualCommit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const label =
       commitMessage.trim() ||
       `Snapshot (${resume.basics.name || resume.basics.github || "draft"})`;
-    const nextHist = commitResumeSnapshot(resume, {
+    commitWorkspaceSnapshot(resume, {
       trigger: "manual",
       message: label,
     });
-    setHistory(nextHist);
     setCommitMessage("");
-    setCommitFeedback(`Committed #${nextHist[0]?.hash ?? computeResumeHash(resume)}`);
     playTactileClick("success");
-    setTimeout(() => setCommitFeedback(null), 2400);
   };
 
   const handleRestoreSnapshot = (snapshot: ResumeSnapshot) => {
@@ -256,6 +309,7 @@ export function StudioWorkspace() {
     const restored = structuredClone(snapshot.resume);
     updateResume(restored);
     setHistory(loadResumeHistory());
+    void syncSnapshotToCloud(restored, { authenticated: authUser?.authenticated ?? false });
     setCommitFeedback(`Checked out #${snapshot.hash} ("${snapshot.message}")`);
     playTactileClick("success");
     setTimeout(() => setCommitFeedback(null), 2600);
@@ -329,12 +383,10 @@ export function StudioWorkspace() {
     }
 
     updateResume(next);
-    setHistory(
-      commitResumeSnapshot(next, {
-        trigger: "github-sync",
-        message: `Merged GitHub patch: ${item.title}`,
-      })
-    );
+    commitWorkspaceSnapshot(next, {
+      trigger: "github-sync",
+      message: `Merged GitHub patch: ${item.title}`,
+    });
     if (patch) {
       setPatch({
         ...patch,
@@ -629,12 +681,10 @@ export function StudioWorkspace() {
             onSeedImported={(seed) => {
               const merged = mergeLinkedInSeedIntoResume(resume, seed);
               updateResume(merged);
-              setHistory(
-                commitResumeSnapshot(merged, {
-                  trigger: "linkedin-import",
-                  message: `Imported profile: ${merged.basics.name || "LinkedIn / Resume seed"}`,
-                })
-              );
+              commitWorkspaceSnapshot(merged, {
+                trigger: "linkedin-import",
+                message: `Imported profile: ${merged.basics.name || "LinkedIn / Resume seed"}`,
+              });
             }}
           />
 
@@ -1614,6 +1664,7 @@ export function StudioWorkspace() {
           <TypstPreviewDeck
             resume={resume}
             onChangeResume={updateResume}
+            onCommitSnapshot={commitWorkspaceSnapshot}
             jobDescription={studioJd}
             onPublish={handlePublish}
             publishing={publishing}

@@ -1,7 +1,7 @@
 "use client";
 
 import { DEFAULT_RESUME } from "@/lib/schema/default-resume";
-import type { AIProviderClientConfig, Resume } from "@/lib/schema/resume";
+import { ResumeSchema, type AIProviderClientConfig, type Resume } from "@/lib/schema/resume";
 import {
   computeResumeHash,
   type ResumeSnapshot,
@@ -180,4 +180,178 @@ export function buildAIHeaders(settings?: ClientAISettings): Record<string, stri
   if (cfg.baseURL) headers["x-ai-base-url"] = cfg.baseURL;
   if (cfg.mode === "byok" && cfg.apiKey) headers["x-ai-api-key"] = cfg.apiKey;
   return headers;
+}
+
+const VALID_TRIGGERS: ReadonlySet<string> = new Set([
+  "manual",
+  "github-sync",
+  "linkedin-import",
+  "tailor-jd",
+  "auto-fit",
+  "persona",
+  "restore",
+]);
+
+function parseCloudSnapshotTitle(rawTitle?: string): {
+  trigger: SnapshotTrigger;
+  message: string;
+} {
+  if (!rawTitle) return { trigger: "manual", message: "Cloud snapshot" };
+  const idx = rawTitle.indexOf(":");
+  if (idx > 0) {
+    const prefix = rawTitle.slice(0, idx).trim();
+    if (VALID_TRIGGERS.has(prefix)) {
+      return {
+        trigger: prefix as SnapshotTrigger,
+        message: rawTitle.slice(idx + 1).trim() || "Cloud snapshot",
+      };
+    }
+  }
+  return { trigger: "manual", message: rawTitle.trim() };
+}
+
+/**
+ * Syncs a private non-published working backup (and optional snapshot entry) to Postgres/store
+ * when the visitor has an active session. Never alters public `master` publish status.
+ */
+export async function syncSnapshotToCloud(
+  resume: Resume,
+  opts?: { snapshot?: ResumeSnapshot; authenticated?: boolean }
+): Promise<{ synced: boolean }> {
+  if (typeof window === "undefined") return { synced: false };
+  try {
+    let isAuthenticated = opts?.authenticated;
+    if (isAuthenticated === undefined) {
+      const sessRes = await fetch("/api/auth/session");
+      if (!sessRes.ok) return { synced: false };
+      const sessJson = (await sessRes.json()) as { authenticated?: boolean };
+      isAuthenticated = Boolean(sessJson.authenticated);
+    }
+    if (!isAuthenticated) return { synced: false };
+
+    const postRecord = async (slug: string, title: string) => {
+      const res = await fetch("/api/resumes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug,
+          title: title.slice(0, 120),
+          resume,
+          isPublished: false,
+        }),
+      });
+      return res.ok;
+    };
+
+    const draftOk = await postRecord("studio-draft", "Studio Working Backup");
+    if (opts?.snapshot) {
+      await postRecord(
+        `snap-${opts.snapshot.hash}`,
+        `${opts.snapshot.trigger}: ${opts.snapshot.message}`
+      );
+    }
+    return { synced: draftOk };
+  } catch {
+    return { synced: false };
+  }
+}
+
+/**
+ * Saves draft locally, appends a deduplicated commit snapshot to browser history,
+ * and triggers private cloud DB backup if authenticated.
+ */
+export function commitAndSyncResume(
+  resume: Resume,
+  {
+    trigger,
+    message,
+    authenticated,
+  }: { trigger: SnapshotTrigger; message: string; authenticated?: boolean }
+): { history: ResumeSnapshot[]; syncPromise: Promise<{ synced: boolean }> } {
+  saveDraftResume(resume);
+  const history = commitResumeSnapshot(resume, { trigger, message });
+  const syncPromise = syncSnapshotToCloud(resume, {
+    snapshot: history[0],
+    authenticated,
+  });
+  return { history, syncPromise };
+}
+
+/**
+ * Hydrates working draft (only when requested) and cloud snapshot history entries for an authenticated user.
+ */
+export async function restoreHistoryFromCloud(
+  username: string,
+  opts?: { hydrateDraftIfEmpty?: boolean }
+): Promise<{ draft: Resume | null; history: ResumeSnapshot[]; snapshotsRestored: number }> {
+  const localHistory = loadResumeHistory();
+  if (typeof window === "undefined" || !username.trim()) {
+    return { draft: null, history: localHistory, snapshotsRestored: 0 };
+  }
+  try {
+    const res = await fetch(`/api/resumes?username=${encodeURIComponent(username)}`);
+    if (!res.ok) return { draft: null, history: localHistory, snapshotsRestored: 0 };
+
+    const json = (await res.json()) as {
+      variants?: Array<{
+        slug: string;
+        title?: string;
+        data: unknown;
+        updatedAt: string;
+      }>;
+    };
+    const variants = Array.isArray(json.variants) ? json.variants : [];
+
+    let draft: Resume | null = null;
+    if (opts?.hydrateDraftIfEmpty) {
+      const preferred =
+        variants.find((v) => v.slug === "studio-draft") ??
+        variants.find((v) => v.slug === "master");
+      if (preferred) {
+        const parsed = ResumeSchema.safeParse(preferred.data);
+        if (parsed.success) {
+          draft = parsed.data;
+          saveDraftResume(draft);
+        }
+      }
+    }
+
+    const existingIds = new Set(localHistory.map((s) => `${s.hash}:${s.trigger}`));
+    const cloudSnaps: ResumeSnapshot[] = [];
+    for (const v of variants) {
+      if (!v.slug.startsWith("snap-")) continue;
+      const parsed = ResumeSchema.safeParse(v.data);
+      if (!parsed.success) continue;
+      const { trigger, message } = parseCloudSnapshotTitle(v.title);
+      const hash = computeResumeHash(parsed.data);
+      if (existingIds.has(`${hash}:${trigger}`)) continue;
+      existingIds.add(`${hash}:${trigger}`);
+      cloudSnaps.push({
+        id: `cloud-${v.slug}-${Date.parse(v.updatedAt) || Date.now()}`,
+        hash,
+        createdAt: v.updatedAt || new Date().toISOString(),
+        trigger,
+        message,
+        summaryStats: summarizeResumeStats(parsed.data),
+        resume: parsed.data,
+      });
+    }
+
+    if (cloudSnaps.length === 0) {
+      return { draft, history: localHistory, snapshotsRestored: 0 };
+    }
+
+    const mergedHistory = [...localHistory, ...cloudSnaps]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, MAX_HISTORY_SNAPSHOTS);
+    try {
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(mergedHistory));
+      window.dispatchEvent(new Event("commitcv:history-updated"));
+    } catch {
+      // ignore quota issues
+    }
+    return { draft, history: mergedHistory, snapshotsRestored: cloudSnaps.length };
+  } catch {
+    return { draft: null, history: localHistory, snapshotsRestored: 0 };
+  }
 }
