@@ -34,6 +34,7 @@ export function ConsoleNavbar() {
     oauthEnabled: boolean;
     username?: string;
   } | null>(null);
+  const [hostedAvailable, setHostedAvailable] = useState<boolean | null>(null);
 
   useEffect(() => {
     setSoundOn(isSoundEnabled());
@@ -51,6 +52,15 @@ export function ConsoleNavbar() {
             oauthEnabled: Boolean(data.oauthEnabled),
             username: data.user?.username,
           });
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/ai/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { hostedAvailable?: boolean } | null) => {
+        if (!cancelled && data && typeof data.hostedAvailable === "boolean") {
+          setHostedAvailable(data.hostedAvailable);
         }
       })
       .catch(() => {});
@@ -163,7 +173,11 @@ export function ConsoleNavbar() {
             href="/settings"
             onClick={() => playTactileClick("press")}
             className="skeuo-well hidden sm:flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:border-zinc-700"
-            title="Active AI Provider Mode"
+            title={
+              aiMode === "hosted" && hostedAvailable === false
+                ? "Hosted Default LLM not available yet (Deterministic fallback active — click to switch to BYOK/Local)"
+                : "Active AI Provider Mode"
+            }
           >
             <span
               className={`led-jewel !h-2 !w-2 ${
@@ -171,10 +185,14 @@ export function ConsoleNavbar() {
                   ? "led-emerald"
                   : aiMode === "byok"
                     ? "led-amber"
-                    : "led-emerald"
+                    : hostedAvailable === false
+                      ? "led-amber"
+                      : "led-emerald"
               }`}
             />
-            <span className="uppercase">{aiMode}</span>
+            <span className="uppercase">
+              {aiMode === "hosted" && hostedAvailable === false ? "HOSTED · N/A" : aiMode}
+            </span>
           </Link>
 
           <button

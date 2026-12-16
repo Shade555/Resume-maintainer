@@ -37,6 +37,12 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
   } | null>(null);
   const [autoSyncOptIn, setAutoSyncOptIn] = useState(false);
   const [syncSavedMsg, setSyncSavedMsg] = useState<string | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<{
+    hostedAvailable: boolean;
+    hostedProvider: string;
+    hostedModel: string | null;
+    deployed: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const loaded = loadClientAISettings();
@@ -45,6 +51,34 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
       provider: loaded.provider || "openai",
       baseURL: loaded.baseURL || "http://localhost:11434/v1",
     });
+
+    let cancelled = false;
+    fetch("/api/ai/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            hostedAvailable?: boolean;
+            hostedProvider?: string;
+            hostedModel?: string | null;
+            deployed?: boolean;
+          } | null
+        ) => {
+          if (!cancelled && data && typeof data.hostedAvailable === "boolean") {
+            setRuntimeStatus({
+              hostedAvailable: data.hostedAvailable,
+              hostedProvider: data.hostedProvider || "google",
+              hostedModel: data.hostedModel ?? null,
+              deployed: Boolean(data.deployed),
+            });
+          }
+        }
+      )
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const persist = (next: ClientAISettings) => {
@@ -157,11 +191,23 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
     <div className="skeuo-panel rounded-2xl p-5 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="led-jewel led-amber" />
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
-              3-Tier AI Provider Selector
-            </h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="led-jewel led-amber" />
+              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
+                3-Tier AI Provider Selector
+              </h3>
+            </div>
+            {runtimeStatus && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300">
+                <span
+                  className={`led-jewel !h-1.5 !w-1.5 ${
+                    runtimeStatus.deployed ? "led-emerald" : "led-amber"
+                  }`}
+                />
+                {runtimeStatus.deployed ? "Deployed" : "Local Instance"}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-zinc-400">
             All modes share the exact same Zod-validated structured resume schema.
@@ -181,9 +227,28 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
           }`}
         >
           <Cloud className="h-4 w-4 shrink-0" />
-          <div>
-            <div className="text-xs font-bold">1. Hosted Default</div>
-            <div className="text-[10px] text-zinc-400">Zero-setup free tier</div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold">1. Hosted Default</span>
+              {runtimeStatus && (
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider border ${
+                    runtimeStatus.hostedAvailable
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                  }`}
+                >
+                  {runtimeStatus.hostedAvailable ? "Live" : "Not available yet"}
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] text-zinc-400 truncate">
+              {runtimeStatus
+                ? runtimeStatus.hostedAvailable
+                  ? `Free tier · ${runtimeStatus.hostedProvider}`
+                  : "Deterministic fallback · use BYOK/Local"
+                : "Checking server status..."}
+            </div>
           </div>
         </button>
 
@@ -223,14 +288,45 @@ export function AIProviderSwitcher({ compact = false }: { compact?: boolean }) {
       {/* Mode 1: Hosted */}
       {settings.mode === "hosted" && (
         <div key="mode-hosted" className="tab-panel-enter skeuo-well rounded-xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-            <span className="led-jewel led-emerald" />
-            Default App Model Active
-          </div>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Requests route through the server&apos;s <code className="font-mono text-amber-300">DEFAULT_AI_API_KEY</code>{" "}
-            (rate-limited free tier). If no server key is set during local development, CommitCV automatically uses its deterministic GitHub artifact engine so zero-login demos always succeed.
-          </p>
+          {runtimeStatus && !runtimeStatus.hostedAvailable ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                  <span className="led-jewel led-amber" />
+                  Default Hosted LLM: Not Available Yet
+                </div>
+                <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                  Deterministic Mode Active
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                <code className="font-mono text-amber-300">DEFAULT_AI_API_KEY</code> is not configured on
+                this server yet. Runs automatically use the deterministic GitHub synthesis engine, or you
+                can select <strong className="text-zinc-200">2. Bring Your Key</strong> (Groq / Gemini /
+                OpenAI / Claude) or <strong className="text-zinc-200">3. Self-Hosted / Local</strong>{" "}
+                above. As soon as a default key is configured, this flips to Live automatically.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                  <span className="led-jewel led-emerald" />
+                  Default App Model Active
+                  {runtimeStatus?.hostedModel ? (
+                    <span className="font-mono text-[11px] text-emerald-300">
+                      ({runtimeStatus.hostedProvider} / {runtimeStatus.hostedModel})
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Requests route through the server&apos;s{" "}
+                <code className="font-mono text-amber-300">DEFAULT_AI_API_KEY</code> (rate-limited free
+                tier). Switch to BYOK or Local Ollama anytime for unlimited runs with your own model.
+              </p>
+            </>
+          )}
         </div>
       )}
 

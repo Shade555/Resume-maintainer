@@ -34,6 +34,7 @@ import { DEFAULT_RESUME } from "../lib/schema/default-resume";
 import { SYNTHETIC_PERSONAS } from "../lib/schema/examples";
 import { ResumeSchema } from "../lib/schema/resume";
 import { computeResumeDiff, computeResumeHash } from "../lib/schema/version-history";
+import { getRuntimeStatus, resolveBaseUrl } from "../lib/env/runtime";
 import { playTactileClick, setSoundEnabled } from "../lib/ui/sound";
 
 describe("Canonical Resume Schema & Deterministic LaTeX Exporter", () => {
@@ -536,5 +537,52 @@ describe("Mechanical Sound Synthesizer", () => {
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
+  });
+});
+
+describe("Runtime Deployment & Hosted AI Auto-Detection", () => {
+  it("resolves canonical base URL across explicit and Vercel/Render/Railway envs", () => {
+    expect(resolveBaseUrl({})).toBe("http://localhost:3000");
+    expect(
+      resolveBaseUrl({
+        VERCEL_URL: "preview-123.vercel.app",
+        VERCEL_PROJECT_PRODUCTION_URL: "resume-maintainer.vercel.app",
+      })
+    ).toBe("https://resume-maintainer.vercel.app");
+    expect(
+      resolveBaseUrl({
+        NEXT_PUBLIC_BASE_URL: "https://commitcv.dev/",
+        VERCEL_PROJECT_PRODUCTION_URL: "resume-maintainer.vercel.app",
+      })
+    ).toBe("https://commitcv.dev");
+  });
+
+  it("auto-detects deployed vs local and hosted default AI availability without leaking keys", () => {
+    const localNoKey = getRuntimeStatus({}, "localhost:3000");
+    expect(localNoKey.deployed).toBe(false);
+    expect(localNoKey.hostedAvailable).toBe(false);
+    expect(localNoKey.hostedModel).toBeNull();
+
+    const deployedNoKey = getRuntimeStatus(
+      { VERCEL: "1", VERCEL_PROJECT_PRODUCTION_URL: "resume-maintainer.vercel.app" },
+      "resume-maintainer.vercel.app"
+    );
+    expect(deployedNoKey.deployed).toBe(true);
+    expect(deployedNoKey.hostedAvailable).toBe(false);
+
+    const deployedWithKey = getRuntimeStatus(
+      {
+        VERCEL: "1",
+        DEFAULT_AI_PROVIDER: "groq",
+        DEFAULT_AI_MODEL: "openai/gpt-oss-120b",
+        DEFAULT_AI_API_KEY: "gsk_super_secret_should_never_leak",
+      },
+      "resume-maintainer.vercel.app"
+    );
+    expect(deployedWithKey.deployed).toBe(true);
+    expect(deployedWithKey.hostedAvailable).toBe(true);
+    expect(deployedWithKey.hostedProvider).toBe("groq");
+    expect(deployedWithKey.hostedModel).toBe("openai/gpt-oss-120b");
+    expect(JSON.stringify(deployedWithKey)).not.toContain("gsk_super_secret");
   });
 });

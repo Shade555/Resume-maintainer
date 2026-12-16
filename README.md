@@ -2,10 +2,14 @@
 
 > **CI/CD for your resume.** Turn real GitHub commits, manifests, and compliant LinkedIn exports into a **reviewable diff**, provenance-tracked `resume.json`, and a parse-safe 1-page PDF via Typst WebAssembly + automated Pull Requests.
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-resume--maintainer.vercel.app-10b981?style=flat&logo=vercel)](https://resume-maintainer.vercel.app)
+[![Default Hosted LLM](https://img.shields.io/endpoint?url=https%3A%2F%2Fresume-maintainer.vercel.app%2Fapi%2Fai%2Fstatus%3Fformat%3Dshields)](https://resume-maintainer.vercel.app/settings)
 [![CI](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml/badge.svg)](https://github.com/Shade555/Resume-maintainer/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Renderer: Typst WASM](https://img.shields.io/badge/Renderer-Typst_WASM_%3C100ms-f59e0b.svg)](#4-sub-100ms-typst-wasm-compiler-auto-1-page-fit--deterministic-tex-exporter)
 [![AI Modes](https://img.shields.io/badge/AI-Hosted%20%7C%20BYOK%20%7C%20Ollama-10b981.svg)](#2-3-mode-ai-provider-architecture)
+
+> **Live App:** [`resume-maintainer.vercel.app`](https://resume-maintainer.vercel.app) — run the zero-login Instant Demo with any GitHub username right in your browser (uses deterministic GitHub synthesis out of the box, or paste your own Groq/Gemini/OpenAI/Claude key in [`/settings`](https://resume-maintainer.vercel.app/settings)).
 
 ---
 
@@ -69,7 +73,7 @@ Each subsystem below is implemented and wired end-to-end in this repository.
 - **Files:** `src/lib/schema/resume.ts`, `src/lib/schema/default-resume.ts`
 - **Details:**
   - Strict Zod schemas extending JSON Resume with per-bullet provenance (`source: "github" | "linkedin" | "manual" | "ai"`) and a `locked: boolean` latch.
-  - Typed `meta` configuration (`theme`: `"jake-ats" | "minimal-mono" | "compact-tech"`, `targetPageCount`, `lastSyncedAt`, `lockedFieldIds`, and `layoutOverrides`).
+  - Typed `meta` configuration (`theme`: `"ats-2026" | "classic-academic" | "jake-ats" | "minimal-mono" | "compact-tech" | "custom"`, `careerStage`: `"entry" | "experienced"`, `targetPageCount`, `lastSyncedAt`, `lockedFieldIds`, and `layoutOverrides`).
   - Typed `ResumePatch` and `TailorAnalysis` schemas so AI agents only output structured diffs and branch recommendations—never raw layout code.
   - **Lock Protection:** Both `diffAndProposeUpdates` and `trimBulletsForOnePage` preserve every bullet marked `locked: true`.
 
@@ -77,7 +81,7 @@ Each subsystem below is implemented and wired end-to-end in this repository.
 - **Files:** `src/lib/ai/provider.ts`, `src/lib/ai/agents.ts`, `src/components/settings/AIProviderSwitcher.tsx`, `src/app/api/ai/*`
 - **Details:**
   - Unified Vercel AI SDK (`ai` v7 `generateText` + `Output.object`) factory supporting three modes:
-    1. **Hosted Default (`hosted`):** Uses server-side `DEFAULT_AI_API_KEY` (`google`, `openai`, `anthropic`, or `openrouter`) with sliding-window rate limiting (`checkHostedRateLimit`), plus an automatic deterministic fallback when unconfigured locally.
+    1. **Hosted Default (`hosted`):** Uses server-side `DEFAULT_AI_API_KEY` (`google`, `openai`, `anthropic`, `groq`, or `openrouter`) with sliding-window rate limiting (`checkHostedRateLimit`), plus an automatic deterministic fallback when unconfigured. [`GET /api/ai/status`](src/app/api/ai/status/route.ts) reports live `hostedAvailable` and deployment state to both the UI and the Shields.io README badge automatically.
     2. **Bring Your Own Key (`byok`):** Supports OpenAI, Anthropic, Google Gemini, Groq, and OpenRouter. **Ephemeral Privacy Mode** by default (stored in browser `localStorage` and sent per-request via `x-ai-api-key` / `x-ai-provider` headers, never persisted to DB). Users can optionally opt into **AES-256-GCM encryption at rest** (`encryptSecretAtRest` / `decryptSecretAtRest`) via `/api/settings/sync-key` for scheduled background syncs.
     3. **Self-Hosted / Local (`local`):** Connects to any OpenAI-compatible `baseURL` (`http://localhost:11434/v1` for Ollama, LM Studio, or vLLM) with a **Test Connection** probe (`/api/ai/test-local`), `OLLAMA_ORIGINS="*" ollama serve` CORS guidance, and automatic JSON-extraction + 1-shot Zod schema repair for smaller local models.
   - Four focused agents in `src/lib/ai/agents.ts`: `synthesizeResumeFromSources`, `diffAndProposeUpdates`, `tailorForJobDescription`, and `trimBulletsForOnePage`.
@@ -92,12 +96,12 @@ Each subsystem below is implemented and wired end-to-end in this repository.
     3. **Local-First Manifest V3 Chrome Extension (`packages/chrome-extension/`):** Reads the user's own open LinkedIn profile DOM locally inside their browser and pushes structured JSON to `POST /api/ingest/linkedin-json` authenticated with their personal `ccv_...` Bearer token.
 
 ### 4. Sub-100ms Typst WASM Compiler, Auto-1-Page Fit & Deterministic `.tex` Exporter
-- **Files:** `src/lib/pdf/typst-compiler.ts`, `templates/jake-ats.typ`, `templates/minimal-mono.typ`, `templates/compact-tech.typ`, `src/lib/pdf/export-latex.ts`, `src/app/api/templates/[theme]/route.ts`, `scripts/copy-assets.mjs`
+- **Files:** `src/lib/pdf/typst-compiler.ts`, `templates/ats-2026.typ`, `templates/classic-academic.typ`, `templates/jake-ats.typ`, `templates/minimal-mono.typ`, `templates/compact-tech.typ`, `src/lib/pdf/template-extractor.ts`, `src/lib/pdf/export-latex.ts`, `src/lib/pdf/export-docx.ts`, `src/app/api/templates/[theme]/route.ts`, `scripts/copy-assets.mjs`
 - **Details:**
-  - **In-Browser Typst WebAssembly:** `@myriaddreamin/typst.ts` runs locally with `public/wasm/typst_ts_web_compiler_bg.wasm` and locally hosted Libertinus Serif & DejaVu Sans Mono fonts in `public/fonts/` for fast, offline-safe, zero-CDN live PDF previews.
-  - **3 ATS-Safe Templates:** `jake-ats.typ`, `minimal-mono.typ`, and `compact-tech.typ`, each reading `/resume.json` from the Typst virtual filesystem with `sys.inputs` layout tuning.
+  - **In-Browser Typst WebAssembly:** `@myriaddreamin/typst.ts` runs locally with `public/wasm/typst_ts_web_compiler_bg.wasm` and locally hosted Libertinus Serif, Liberation Sans & DejaVu Sans Mono fonts in `public/fonts/` for fast, offline-safe, zero-CDN live PDF previews.
+  - **5 Parse-Safe Built-In Templates + Custom PDF Cloning:** Flagship `ats-2026.typ` (single-column linear flow, `ligatures: false`, adaptive `entry`/`experienced` section order), `classic-academic.typ`, `jake-ats.typ`, `minimal-mono.typ`, and `compact-tech.typ` — plus drop-in **Clone PDF Format** layout extraction (`/api/templates/from-pdf`).
   - **Auto-1-Page Fit Loop:** Checks compiled page count via `pdfjs-dist`; if `pageCount > 1`, runs progressive layout tightening (`TIGHT_FIT_STEPS`) and falls back to `/api/ai/trim` to condense unlocked bullets until `pageCount === 1`.
-  - **Deterministic LaTeX Exporter (`exportResumeToLatex`):** Pure single-pass character-escaping (`\`, `&`, `%`, `$`, `#`, `_`, `{`, `}`, `~`, `^`, `|`, `<`, `>`) template builder producing Overleaf-ready `.tex` files with zero LLM syntax errors.
+  - **Deterministic LaTeX & Word Exporters (`exportResumeToLatex`, `exportResumeToDocxBytes`):** Pure single-pass character-escaping Overleaf-ready `.tex` builder and editable `.docx` generator with zero LLM syntax errors.
 
 ### 5. Honest Scope: 6-Check PDF X-Ray Compatibility Inspector & Trust Guardrails
 - **Files:** `src/lib/pdf/ats-xray.ts`, `src/lib/ai/agents.ts`, `src/lib/schema/examples.ts`, `src/components/preview/TypstPreviewDeck.tsx`

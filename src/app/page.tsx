@@ -86,6 +86,11 @@ export default function HomePage() {
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>(SYNTHETIC_PERSONAS[0]!.id);
   const [activePersonaBanner, setActivePersonaBanner] = useState<PersonaBeforeAfterExample | null>(null);
   const [initialJd, setInitialJd] = useState<string>("");
+  const [hostedStatus, setHostedStatus] = useState<{
+    hostedAvailable: boolean;
+    hostedProvider: string;
+    deployed: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const userExists = hasSavedUserResume();
@@ -97,6 +102,24 @@ export default function HomePage() {
       setUserResume(EMPTY_USER_RESUME);
       setDemoMode(true);
     }
+
+    let cancelled = false;
+    fetch("/api/ai/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { hostedAvailable?: boolean; hostedProvider?: string; deployed?: boolean } | null) => {
+        if (!cancelled && data && typeof data.hostedAvailable === "boolean") {
+          setHostedStatus({
+            hostedAvailable: data.hostedAvailable,
+            hostedProvider: data.hostedProvider || "google",
+            deployed: Boolean(data.deployed),
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const resume = demoMode ? demoResume : userResume;
@@ -226,9 +249,33 @@ export default function HomePage() {
         <span className="rivet-screw absolute bottom-4 right-4" aria-hidden="true" />
 
         <div className="mx-auto max-w-4xl text-center space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 font-mono text-[11px] uppercase tracking-wider text-amber-300">
-            <span className="led-jewel led-amber !h-2 !w-2" />
-            <span>Zero-Login Instant Demo · Typst WASM + 3-Mode AI</span>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 font-mono text-[11px] uppercase tracking-wider text-amber-300">
+              <span className="led-jewel led-amber !h-2 !w-2" />
+              <span>Zero-Login Instant Demo · Typst WASM + 3-Mode AI</span>
+            </div>
+            {hostedStatus && (
+              <Link
+                href="/settings"
+                onClick={() => playTactileClick("press")}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  hostedStatus.hostedAvailable
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/50"
+                    : "border-zinc-700/80 bg-zinc-900/75 text-zinc-300 hover:border-amber-500/40"
+                }`}
+              >
+                <span
+                  className={`led-jewel !h-1.5 !w-1.5 ${
+                    hostedStatus.hostedAvailable ? "led-emerald" : "led-amber"
+                  }`}
+                />
+                <span>
+                  {hostedStatus.hostedAvailable
+                    ? `Default LLM: Live (${hostedStatus.hostedProvider})`
+                    : "Default LLM: Not available yet · BYOK / Deterministic Ready"}
+                </span>
+              </Link>
+            )}
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-zinc-100">

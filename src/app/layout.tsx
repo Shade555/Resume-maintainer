@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ConsoleNavbar } from "@/components/ConsoleNavbar";
 import { GuidedTutorial } from "@/components/GuidedTutorial";
+import { resolveBaseUrl } from "@/lib/env/runtime";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -15,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 const appName = process.env.NEXT_PUBLIC_APP_NAME || "CommitCV";
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+const baseUrl = resolveBaseUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),

@@ -4,6 +4,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
+import { DEFAULT_HOSTED_MODELS, resolveBaseUrl } from "@/lib/env/runtime";
 import type { AIProviderMode, ByokProvider } from "@/lib/schema/resume";
 
 export interface ResolvedAIRequestConfig {
@@ -20,14 +21,6 @@ export interface LanguageModelResolution {
   mode: AIProviderMode;
   reasonIfUnavailable?: string;
 }
-
-const DEFAULT_HOSTED_MODELS: Record<string, string> = {
-  google: "gemini-2.5-flash",
-  openai: "gpt-4o-mini",
-  anthropic: "claude-3-5-haiku-latest",
-  openrouter: "google/gemini-2.0-flash-001",
-  groq: "llama-3.3-70b-versatile",
-};
 
 export const BYOK_DEFAULT_MODELS: Record<ByokProvider, string> = {
   openai: "gpt-4o-mini",
@@ -157,7 +150,7 @@ export function getLanguageModel(config: ResolvedAIRequestConfig): LanguageModel
         baseURL: "https://openrouter.ai/api/v1",
         apiKey,
         headers: {
-          "HTTP-Referer": process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000",
+          "HTTP-Referer": resolveBaseUrl(),
           "X-Title": process.env.NEXT_PUBLIC_APP_NAME || "CommitCV",
         },
         supportsStructuredOutputs: true,
